@@ -57,10 +57,10 @@ export function Landing() {
 
   return (
     <div className="overflow-x-hidden bg-paper">
-      <div className="relative">
+      <div className="relative flex min-h-svh flex-col">
       <FloatingPieces />
       {/* Nav */}
-      <header className="relative z-10 mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-8">
+      <header className="relative z-10 mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 sm:px-8">
         <Brand />
         <nav aria-label="Main" className="flex items-center gap-5 text-sm">
           <a href="#how" className="hidden hover:underline sm:inline">
@@ -82,7 +82,7 @@ export function Landing() {
       </header>
 
       {/* Hero */}
-      <section className="relative z-10 mx-auto grid max-w-6xl items-center gap-10 px-4 pt-16 pb-32 sm:px-8 lg:grid-cols-[1fr_440px]">
+      <section className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 content-center items-center gap-10 px-4 py-10 sm:px-8 lg:grid-cols-[1fr_440px]">
         <div>
           <Pill>2 TO 8 PLAYERS · ONLINE · 3D BOARD</Pill>
           <h1 className="font-display mt-5 text-6xl leading-[0.95] font-bold sm:text-7xl">
