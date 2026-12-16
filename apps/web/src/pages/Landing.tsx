@@ -48,6 +48,8 @@ export function Landing() {
   const navigate = useNavigate();
   const pics = usePawnPictures();
   const [code, setCode] = useState('');
+  // The top section: the dice are thrown across all of it.
+  const [stage, setStage] = useState<HTMLDivElement | null>(null);
 
   const join = (e: FormEvent) => {
     e.preventDefault();
@@ -57,7 +59,7 @@ export function Landing() {
 
   return (
     <div className="overflow-x-hidden bg-paper">
-      <div className="relative flex min-h-svh flex-col">
+      <div ref={setStage} className="relative flex min-h-svh flex-col">
       <FloatingPieces />
       {/* Nav */}
       <header className="relative z-10 mx-auto flex h-20 w-full max-w-7xl items-center justify-between px-4 text-base sm:px-8">
@@ -100,7 +102,7 @@ export function Landing() {
             </Button>
           </div>
         </div>
-        <DiceRoller />
+        <DiceRoller stage={stage} />
       </section>
       </div>
 

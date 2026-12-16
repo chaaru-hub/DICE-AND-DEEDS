@@ -1,23 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { Button } from '../components/ui';
 import { buildSmoothDie, faceUp } from '../game/scene/models';
 
-const THROW_MS = 1800;
+/** Development only: add ?slowdice to the address to watch a throw in slow motion. */
+const SLOW = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('slowdice') ? 10 : 1;
+const THROW_MS = 1700 * SLOW;
 /** Fraction of the throw spent flying in, before the bounces. */
-const FLIGHT = 0.55;
+const FLIGHT = 0.6;
+/** Where each die is launched from: just off the left and right edges of the hero. */
+const LAUNCH = [
+  { x: -0.05, y: 0.62 }, // left circle
+  { x: 1.05, y: 0.57 }, // right circle
+] as const;
+/** Each die is this share of the landing zone's width. */
+const DIE_SHARE = 0.24;
 
-interface Throw {
-  start: number;
-  done: () => void;
-  items: { from: THREE.Vector3; to: THREE.Vector3; axis: THREE.Vector3; spin: number; target: THREE.Quaternion }[];
+interface Flight {
+  from: THREE.Vector3;
+  to: THREE.Vector3;
+  axis: THREE.Vector3;
+  spin: number;
+  target: THREE.Quaternion;
+}
+
+interface Props {
+  /** The hero element: the dice fly across all of it. */
+  stage: HTMLElement | null;
 }
 
 /**
- * Two 3D dice that are thrown at the screen from far behind the page,
- * tumble towards you, bounce and settle. From the Dice and Deeds dice design.
+ * The dice card. On every roll one die is launched from the left edge of the
+ * page and one from the right; they fly across, tumbling, and land in the card.
  */
-export function DiceRoller() {
+export function DiceRoller({ stage }: Props) {
+  const zoneRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rollRef = useRef<(() => void) | null>(null);
   const [values, setValues] = useState<[number, number]>([5, 3]);
@@ -26,7 +44,8 @@ export function DiceRoller() {
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const zone = zoneRef.current;
+    if (!canvas || !zone || !stage) return;
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -42,43 +61,85 @@ export function DiceRoller() {
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xffffff, 0xc7cdd8, 1.6));
     const key = new THREE.DirectionalLight(0xffffff, 2.6);
-    key.position.set(2.5, 6, 4);
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 0.5, far: 20 });
+    key.shadow.mapSize.set(2048, 2048);
     key.shadow.radius = 6;
-    scene.add(key);
+    scene.add(key, key.target);
     const rim = new THREE.DirectionalLight(0xffffff, 0.9);
-    rim.position.set(-4, 2, -3);
+    rim.position.set(-20, 10, -15);
     scene.add(rim);
 
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: 0.16 }));
+    // An invisible floor across the whole hero that only shows the dice shadows.
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({ opacity: 0.14 }));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     scene.add(floor);
+    const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 
-    const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 80);
-    camera.position.set(0, 2.7, 4.4);
-    camera.lookAt(0, 0.35, 0);
+    // Looking down at the floor from the front, like a player at the table.
+    const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 400);
+    camera.position.set(0, 60, 70);
+    camera.lookAt(0, 0, 0);
 
     const dice = [buildSmoothDie('#F2545B', '#FFFFFF'), buildSmoothDie('#FFFFFF', '#14161A')];
-    const rest = [new THREE.Vector3(-0.72, 0.5, 0.05), new THREE.Vector3(0.72, 0.5, -0.1)];
-    dice.forEach((d, i) => {
-      d.position.set(0, -50, 0); // out of sight until the first throw
+    for (const d of dice) {
+      d.visible = false; // until the first throw
       scene.add(d);
-    });
+    }
 
-    let current: Throw | null = null;
+    const raycaster = new THREE.Raycaster();
+    /** The floor point under a pixel of the hero. */
+    const floorAt = (px: number, py: number, w: number, h: number): THREE.Vector3 => {
+      raycaster.setFromCamera(new THREE.Vector2((px / w) * 2 - 1, -(py / h) * 2 + 1), camera);
+      return raycaster.ray.intersectPlane(floorPlane, new THREE.Vector3()) ?? new THREE.Vector3();
+    };
+
+    /** Landing spots and die size, measured from the card's landing zone on the page. */
+    const layout = () => {
+      const s = stage.getBoundingClientRect();
+      const z = zone.getBoundingClientRect();
+      const w = s.width || 1;
+      const h = s.height || 1;
+      const cx = z.left - s.left + z.width / 2;
+      const cy = z.top - s.top + z.height * 0.55;
+      const centre = floorAt(cx, cy, w, h);
+      const edge = floorAt(cx + z.width * DIE_SHARE, cy, w, h);
+      const size = centre.distanceTo(edge); // world units for one die
+      const rest = [
+        centre.clone().add(new THREE.Vector3(-size * 0.72, size / 2, 0)),
+        centre.clone().add(new THREE.Vector3(size * 0.72, size / 2, -size * 0.1)),
+      ];
+      const launch = LAUNCH.map((p, i) => {
+        const v = floorAt(p.x * w, p.y * h, w, h);
+        v.y = size * (0.8 + i * 0.15);
+        return v;
+      });
+      return { size, rest, launch, centre };
+    };
+
+    let current: { start: number; size: number; flights: Flight[]; done: () => void } | null = null;
+    let settled: { quaternions: THREE.Quaternion[] } | null = null;
+
+    const placeSettled = () => {
+      // Keep resting dice in the card when the page is resized.
+      if (!settled || current) return;
+      const { size, rest } = layout();
+      dice.forEach((d, i) => {
+        d.scale.setScalar(size);
+        d.position.copy(rest[i] ?? new THREE.Vector3());
+      });
+    };
 
     const resize = () => {
-      const w = canvas.clientWidth || 1;
-      const h = canvas.clientHeight || 1;
+      const w = stage.clientWidth || 1;
+      const h = stage.clientHeight || 1;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      placeSettled();
     };
     const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
+    ro.observe(stage);
     resize();
 
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -86,28 +147,40 @@ export function DiceRoller() {
     rollRef.current = () => {
       if (current) return;
       const next: [number, number] = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
+      const { size, rest, launch, centre } = layout();
+      // Light from above the landing zone so the shadows fall nicely.
+      key.position.set(centre.x + 8, 30, centre.z + 12);
+      key.target.position.copy(centre);
+      const half = size * 40;
+      Object.assign(key.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far: 120 });
+      key.shadow.camera.updateProjectionMatrix();
+
+      const flights: Flight[] = dice.map((_, i) => ({
+        from: launch[i] ?? new THREE.Vector3(),
+        to: (rest[i] ?? new THREE.Vector3()).clone().add(new THREE.Vector3((Math.random() - 0.5) * size * 0.2, 0, (Math.random() - 0.5) * size * 0.25)),
+        axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
+        spin: Math.PI * (8 + Math.random() * 4),
+        target: faceUp(next[i] ?? 1, (Math.random() - 0.5) * 0.9),
+      }));
+      dice.forEach((d) => {
+        d.visible = true;
+        d.scale.setScalar(size);
+      });
       setRolling(true);
       const finish = () => {
+        settled = { quaternions: flights.map((f) => f.target) };
         setValues(next);
         setRolling(false);
       };
-      const items = dice.map((_, i) => ({
-        // Far behind the page and a little high, as if thrown from across a table.
-        from: new THREE.Vector3((i ? 0.9 : -0.9) + (Math.random() - 0.5) * 0.8, 2.4 + Math.random(), -18 - Math.random() * 4),
-        to: (rest[i] ?? new THREE.Vector3()).clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.25, 0, (Math.random() - 0.5) * 0.3)),
-        axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
-        spin: Math.PI * (9 + Math.random() * 4),
-        target: faceUp(next[i] ?? 1, (Math.random() - 0.5) * 0.9),
-      }));
       if (reduceMotion) {
-        items.forEach((it, i) => {
-          dice[i]?.position.copy(it.to);
-          dice[i]?.quaternion.copy(it.target);
+        flights.forEach((f, i) => {
+          dice[i]?.position.copy(f.to);
+          dice[i]?.quaternion.copy(f.target);
         });
         finish();
         return;
       }
-      current = { start: performance.now(), done: finish, items };
+      current = { start: performance.now(), size, flights, done: finish };
     };
 
     const spinQ = new THREE.Quaternion();
@@ -116,24 +189,23 @@ export function DiceRoller() {
       const c = current;
       if (c) {
         const t = Math.min(1, (now - c.start) / THROW_MS);
-        c.items.forEach((it, i) => {
+        c.flights.forEach((f, i) => {
           const d = dice[i];
           if (!d) return;
-          // Fly in fast, slowing as it lands.
-          const p = 1 - Math.pow(1 - t, 3);
-          d.position.x = it.from.x + (it.to.x - it.from.x) * p;
-          d.position.z = it.from.z + (it.to.z - it.from.z) * p;
+          // Fast off the hand, slowing as it lands.
+          const p = 1 - Math.pow(1 - t, 2.4);
+          d.position.x = f.from.x + (f.to.x - f.from.x) * p;
+          d.position.z = f.from.z + (f.to.z - f.from.z) * p;
           if (t < FLIGHT) {
             const u = t / FLIGHT;
-            d.position.y = it.from.y + (it.to.y - it.from.y) * u + 1.8 * Math.sin(Math.PI * u);
+            d.position.y = f.from.y + (f.to.y - f.from.y) * u + c.size * 1.3 * Math.sin(Math.PI * u);
           } else {
-            // Two or three smaller bounces.
             const k = ((t - FLIGHT) / (1 - FLIGHT)) * 3;
-            const f = k % 1;
-            d.position.y = it.to.y + (t < 1 ? 0.9 * Math.pow(0.36, Math.floor(k)) * 4 * f * (1 - f) : 0);
+            const fr = k % 1;
+            d.position.y = f.to.y + (t < 1 ? c.size * 0.9 * Math.pow(0.36, Math.floor(k)) * 4 * fr * (1 - fr) : 0);
           }
-          spinQ.setFromAxisAngle(it.axis, it.spin * Math.pow(1 - t, 2.2));
-          d.quaternion.copy(spinQ).multiply(it.target);
+          spinQ.setFromAxisAngle(f.axis, f.spin * Math.pow(1 - t, 2.2));
+          d.quaternion.copy(spinQ).multiply(f.target);
         });
         if (t >= 1) {
           current = null;
@@ -145,8 +217,8 @@ export function DiceRoller() {
     };
     frame = requestAnimationFrame(loop);
 
-    // The first throw happens on its own.
-    const first = setTimeout(() => rollRef.current?.(), 350);
+    // The first throw happens on its own, once the page has settled.
+    const first = setTimeout(() => rollRef.current?.(), 500);
 
     return () => {
       clearTimeout(first);
@@ -165,7 +237,7 @@ export function DiceRoller() {
       });
       renderer.dispose();
     };
-  }, []);
+  }, [stage]);
 
   const total = values[0] + values[1];
   return (
@@ -175,13 +247,14 @@ export function DiceRoller() {
           <span key={c} className="flex-1" style={{ background: c }} />
         ))}
       </div>
-      {failed ? (
-        <div className="flex h-96 items-center justify-center font-display text-7xl font-bold">
-          {values[0]} · {values[1]}
-        </div>
-      ) : (
-        <canvas ref={canvasRef} className="block h-96 w-full" aria-hidden />
-      )}
+      {/* The dice land here; they are drawn on a layer over the whole hero. */}
+      <div ref={zoneRef} className="flex h-96 items-center justify-center">
+        {failed && (
+          <span className="font-display text-7xl font-bold">
+            {values[0]} · {values[1]}
+          </span>
+        )}
+      </div>
       <div className="mt-1 flex items-center justify-center gap-3">
         <p aria-live="polite" className="font-display min-w-48 text-right text-2xl font-bold">
           {rolling ? 'Rolling…' : `You rolled ${total}${values[0] === values[1] ? ', doubles!' : ''}`}
@@ -195,6 +268,8 @@ export function DiceRoller() {
           Roll the dice
         </Button>
       </div>
+      {stage &&
+        createPortal(<canvas ref={canvasRef} aria-hidden className="pointer-events-none absolute inset-0 z-20 h-full w-full" />, stage)}
     </div>
   );
 }
