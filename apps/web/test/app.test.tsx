@@ -41,14 +41,16 @@ function renderAt(url: string, auth: AuthState) {
 describe('App routes', () => {
   it('sends a signed-out visitor to sign in', () => {
     renderAt('/', signedOut);
-    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Log in' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('shows a signed-in player the lobby', () => {
     renderAt('/', signedIn);
     expect(screen.getByRole('heading', { name: 'Play Dice and Deeds' })).toBeInTheDocument();
     expect(screen.getByText('CHAARU_08')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Start a room' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start a room for 4 players' })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Your pawn' })).toBeInTheDocument();
   });
 
   it('has no admin page: /admin goes to the lobby', () => {

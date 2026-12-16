@@ -41,6 +41,8 @@ function toCreatePayload(value: unknown): CreateRoomPayload {
   const payload: CreateRoomPayload = {};
   if (typeof value.maxPlayers === 'number') payload.maxPlayers = value.maxPlayers;
   if (typeof value.pawn === 'string') payload.pawn = value.pawn;
+  // Checked and defaulted by cleanSettings() when the room is created.
+  if (isRecord(value.settings)) payload.settings = value.settings;
   return payload;
 }
 

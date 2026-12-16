@@ -1,20 +1,27 @@
 @import 'tailwindcss';
 
 /*
- * Dice and Deeds palette: a games-table green for actions and focus.
+ * Dice and Deeds: cool paper background, near-black panels, a red call to
+ * action, and the eight colour-group colours as the accent stripe.
  */
 @theme {
-  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Space Grotesk', 'Inter', ui-sans-serif, sans-serif;
 
-  --color-paper: #f4f6f5;
+  --color-paper: #f3f5f9;
   --color-surface: #ffffff;
-  --color-ink: #15201b;
-  --color-ink-soft: #56665e;
-  --color-line: #dce3df;
+  --color-ink: #14161a;
+  --color-ink-soft: #5b6270;
+  --color-line: #e1e5ec;
+  --color-night: #16181d;
+  --color-night-soft: #23262d;
+  --color-cta: #e5484d;
+  --color-cta-strong: #cf3b41;
+  --color-violet: #7b5cff;
   --color-felt: #1f6f54;
   --color-felt-strong: #175841;
   --color-felt-soft: #e3efe9;
-  --color-danger: #a33a2b;
+  --color-danger: #c2352f;
 }
 
 @layer base {
@@ -26,11 +33,16 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-felt);
+    outline: 2px solid var(--color-violet);
     outline-offset: 2px;
   }
 }
 
 @utility num {
   font-variant-numeric: tabular-nums;
+}
+
+@utility font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
 }

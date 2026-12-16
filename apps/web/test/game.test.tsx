@@ -1,7 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
-import { OWNABLE_INDEXES, type GameAction, type GameEvent, type GameView, type PropertyState, type RoomView } from '@dnd/shared';
+import { DEFAULT_RULES, DEFAULT_SETTINGS, OWNABLE_INDEXES, type GameAction, type GameEvent, type GameView, type PropertyState, type RoomView } from '@dnd/shared';
 import { describe as describeEvent } from '../src/game/describe';
 import type { GameClient, LoggedEvent } from '../src/game/useGame';
 
@@ -33,6 +34,7 @@ function game(over: Partial<GameView> = {}): GameView {
     turn: 1,
     lastCard: null,
     winner: null,
+    rules: DEFAULT_RULES,
     ...over,
   };
 }
@@ -46,10 +48,12 @@ function room(g: GameView): RoomView {
     maxPlayers: 4,
     startedAt: null,
     players: [
-      { playerId: ME, seat: 0, pawn: 'Classic', username: 'CHAARU_08', connected: true, bankrupt: false },
+      { playerId: ME, seat: 0, pawn: 'Classic', username: 'Mira', connected: true, bankrupt: false },
       { playerId: BOB, seat: 1, pawn: 'Gem', username: 'bob', connected: false, bankrupt: false },
     ],
     game: g,
+    settings: { ...DEFAULT_SETTINGS, name: "Mira's table" },
+    turnDeadline: null,
   };
 }
 
@@ -78,22 +82,30 @@ function client(log: GameEvent[] = []): GameClient & { actions: GameAction[] } {
 }
 
 function show(g: GameView, c = client()) {
-  render(<GameScreen room={room(g)} game={g} me={ME} client={c} />);
+  render(
+    <MemoryRouter>
+      <GameScreen room={room(g)} game={g} me={ME} client={c} />
+    </MemoryRouter>,
+  );
   return c;
 }
 
-describe('game screen', () => {
-  it('my turn: roll the dice', async () => {
+describe('game space', () => {
+  it('my turn: roll from the board or the turn panel', async () => {
     const c = show(game());
-    expect(screen.getByRole('heading', { name: 'Your turn' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Roll dice' }));
+    expect(screen.getByText('YOUR TURN')).toBeInTheDocument();
+    expect(screen.getByText('Your move, Mira')).toBeInTheDocument();
+    const rolls = screen.getAllByRole('button', { name: 'Roll the dice' });
+    expect(rolls).toHaveLength(2);
+    await userEvent.click(rolls[0] as HTMLElement);
     expect(c.actions).toEqual([{ type: 'roll' }]);
   });
 
   it("someone else's turn: no actions, and it says who", () => {
     show(game({ current: BOB }));
-    expect(screen.getByRole('heading', { name: "bob's turn" })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Roll dice' })).toBeNull();
+    expect(screen.getByText('NOW PLAYING')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for bob.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Roll the dice' })).toBeNull();
   });
 
   it('offers to buy where I landed, and shows the server refusal', async () => {
@@ -101,15 +113,17 @@ describe('game screen', () => {
     const p = g.players[0];
     if (p) p.position = 6;
     const c = show(g);
-    expect(screen.getByText(/Agra is for sale/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Buy for ₹1,000' }));
+    const space = screen.getByRole('region', { name: 'Space' });
+    expect(within(space).getByText('Agra')).toBeInTheDocument();
+    expect(within(space).getByText('Available')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Buy Agra · ₹1,000' }));
     expect(c.actions).toEqual([{ type: 'buy' }]);
     expect(await screen.findByRole('alert')).toHaveTextContent('You do not have enough cash.');
     await userEvent.click(screen.getByRole('button', { name: "Don't buy" }));
     expect(c.actions.at(-1)).toEqual({ type: 'decline' });
   });
 
-  it('in PAUSE: roll, pay the fine or use a pass', () => {
+  it('in PAUSE: pay the fine or use a pass', () => {
     const g = game();
     const p = g.players[0];
     if (p) {
@@ -133,44 +147,57 @@ describe('game screen', () => {
     expect(screen.getByRole('button', { name: 'Go bankrupt' })).toBeInTheDocument();
   });
 
-  it('lists my properties with build, sell and mortgage', async () => {
+  it('build, sell and mortgage from Your cities; end the turn', async () => {
     const g = game({ phase: 'end' });
     g.properties[1] = { owner: ME, houses: 2, mortgaged: false };
     g.properties[3] = { owner: ME, houses: 0, mortgaged: true };
     const c = show(g);
-    const list = screen.getByRole('region', { name: 'Your properties' });
-    const surat = within(list).getByText(/Surat/).closest('li') as HTMLElement;
+    expect(screen.getByRole('region', { name: "Mira's cities" })).toHaveTextContent('Surat');
+    await userEvent.click(screen.getByRole('button', { name: 'Build' }));
+    const dialog = screen.getByRole('dialog');
+    const surat = within(dialog).getByText('Surat').closest('li') as HTMLElement;
     await userEvent.click(within(surat).getByRole('button', { name: 'Build' }));
     await userEvent.click(within(surat).getByRole('button', { name: 'Sell' }));
-    const vadodara = within(list).getByText(/Vadodara/).closest('li') as HTMLElement;
+    const vadodara = within(dialog).getByText('Vadodara').closest('li') as HTMLElement;
     await userEvent.click(within(vadodara).getByRole('button', { name: 'Unmortgage' }));
     expect(c.actions).toEqual([
       { type: 'build', space: 1 },
       { type: 'sell_building', space: 1 },
       { type: 'unmortgage', space: 3 },
     ]);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
     await userEvent.click(screen.getByRole('button', { name: 'End turn' }));
     expect(c.actions.at(-1)).toEqual({ type: 'end_turn' });
   });
 
-  it('opens a deed from my property list', async () => {
-    const g = game();
-    g.properties[39] = { owner: ME, houses: 0, mortgaged: false };
-    show(g);
-    await userEvent.click(screen.getByRole('button', { name: 'Mumbai' }));
-    const deed = screen.getByRole('dialog');
-    expect(within(deed).getByText('With hotel')).toBeInTheDocument();
-    expect(within(deed).getByText('₹16,250')).toBeInTheDocument();
-    expect(within(deed).getByText('Owned by You')).toBeInTheDocument();
+  it('the Mortgage button is off when the room turned mortgages off', () => {
+    show(game({ phase: 'end', rules: { ...DEFAULT_RULES, mortgagesAllowed: false } }));
+    expect(screen.getByRole('button', { name: 'Mortgage' })).toBeDisabled();
   });
 
-  it('shows players with cash, offline status, and a drawn card', () => {
+  it('shows rent from the shared rule, and the deed', async () => {
+    const g = game();
+    g.properties[39] = { owner: BOB, houses: 0, mortgaged: false };
+    g.properties[37] = { owner: BOB, houses: 0, mortgaged: false };
+    const p = g.players[0];
+    if (p) p.position = 39;
+    show(g);
+    const space = screen.getByRole('region', { name: 'Space' });
+    expect(within(space).getByText('₹260')).toBeInTheDocument(); // doubled for the full black group
+    expect(within(space).getByText('bob')).toBeInTheDocument();
+    await userEvent.click(within(space).getByRole('button', { name: 'View title deed' }));
+    expect(within(screen.getByRole('dialog')).getByText('₹16,250')).toBeInTheDocument();
+  });
+
+  it('shows players with cash and status, room details, and a drawn card', () => {
     show(game(), client([{ type: 'card', playerId: BOB, cardId: 'fund-3' }]));
-    const players = screen.getByRole('region', { name: 'Players' });
-    expect(within(players).getByText(/offline/)).toBeInTheDocument();
+    const players = screen.getByRole('region', { name: 'PLAYERS' });
+    expect(within(players).getByText('Offline')).toBeInTheDocument();
+    expect(within(players).getByText('To roll')).toBeInTheDocument();
     expect(within(players).getAllByText('₹15,000')).toHaveLength(2);
+    expect(screen.getByText('ABCDEF')).toBeInTheDocument();
+    expect(screen.getByText(/2 players · ₹15,000 start · 60 sec turns/)).toBeInTheDocument();
     expect(screen.getByText('bob drew City Fund')).toBeInTheDocument();
-    expect(screen.getAllByText('Diwali bonus. Collect ₹1,000.').length).toBeGreaterThan(0);
   });
 });
 

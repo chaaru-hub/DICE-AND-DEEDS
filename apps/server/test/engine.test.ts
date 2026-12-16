@@ -246,6 +246,42 @@ describe('building', () => {
   });
 });
 
+describe('house rules', () => {
+  function withRules(rules: Partial<GameState['rules']>, players = [A, B]): GameState {
+    return newGame(players.map((id, seat) => ({ id, seat, pawn: null })), noRng, rules);
+  }
+
+  it('starting cash is configurable', () => {
+    const s = newGame([{ id: A, seat: 0, pawn: null }, { id: B, seat: 1, pawn: null }], noRng, { startingCash: 25_000 });
+    expect(cash(s, A)).toBe(25_000);
+  });
+
+  it('double rent can be turned off', () => {
+    const s = give(withRules({ doubleRentOnGroups: false }), A, 6, 8, 9);
+    expect(rentFor(s, 6, 7)).toBe(30);
+  });
+
+  it('mortgages can be turned off', () => {
+    const s = give(withRules({ mortgagesAllowed: false }), A, 39);
+    expect(refused(s, A, { type: 'mortgage', space: 39 })).toMatch(/turned off/);
+  });
+
+  it('uneven building is allowed when build evenly is off', () => {
+    let s = give(withRules({ buildEvenly: false }), A, 1, 3);
+    ({ state: s } = act(s, A, { type: 'build', space: 1 }));
+    ({ state: s } = act(s, A, { type: 'build', space: 1 }));
+    expect(s.properties[1]?.houses).toBe(2);
+  });
+
+  it('double salary for landing exactly on START, normal salary for passing it', () => {
+    const on = withRules({ doubleSalaryOnStart: true });
+    const landed = act(at(on, A, 37), A, { type: 'roll' }, dice([1, 2])).state;
+    expect(cash(landed, A)).toBe(STARTING_CASH + 2 * START_SALARY);
+    const passed = act(at(on, A, 37), A, { type: 'roll' }, dice([1, 3])).state;
+    expect(cash(passed, A)).toBe(STARTING_CASH + START_SALARY); // passed START onto Surat
+  });
+});
+
 describe('mortgages', () => {
   it('mortgage pays half, unmortgage costs it plus 10%', () => {
     let s = give(game(), A, 39);

@@ -1,120 +1,393 @@
-import { useState, type FormEvent } from 'react';
-import { MAX_PLAYERS, MIN_PLAYERS, PAWNS, formatRupees, seatColor, type Ack, type GameOverView, type RoomView } from '@dnd/shared';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  DEFAULT_SETTINGS,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  PAWNS,
+  RULE_LABELS,
+  STARTING_CASH_OPTIONS,
+  TURN_TIMER_OPTIONS,
+  formatRupees,
+  type Ack,
+  type GameOverView,
+  type GameRules,
+  type PawnShape,
+  type RoomSettings,
+  type RoomView,
+} from '@dnd/shared';
 import { useAuth } from '../auth/AuthProvider';
-import { Button, Loading, Notice, inputClass } from '../components/ui';
+import { Avatar, Brand, Button, ColorBar, Loading, Notice, Pill, Segmented, Toggle, inputClass } from '../components/ui';
 import { GameScreen } from './GameScreen';
+import { BoardPicture, usePawnPictures } from './Pictures';
+import { PAWN_COLORS } from './scene/snapshots';
 import { useGame, type GameClient } from './useGame';
 
-/** Lobby, waiting room and game, for the signed-in player. */
+const PLAYER_COUNTS = Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => i + MIN_PLAYERS);
+const RULE_KEYS = Object.keys(RULE_LABELS) as (keyof GameRules)[];
+
+const timerText = (sec: number) => (sec === 0 ? 'Off' : `${sec} sec`);
+const rulesOn = (s: RoomSettings) => RULE_KEYS.filter((k) => s[k]).length;
+export const roomSummary = (players: number, s: RoomSettings) =>
+  `${players} players · ${formatRupees(s.startingCash)} each · ${s.turnTimerSec ? `${s.turnTimerSec} sec turns` : 'no turn timer'} · ${rulesOn(s)} rules on`;
+
+function TopBar({ right }: { right?: ReactNode }) {
+  return (
+    <header className="flex h-16 items-center justify-between">
+      <Brand />
+      <div className="flex items-center gap-3">{right}</div>
+    </header>
+  );
+}
+
+function Account() {
+  const auth = useAuth();
+  const name = auth.username ?? auth.email ?? 'Player';
+  return (
+    <>
+      <span className="flex items-center gap-2 text-sm">
+        <Avatar name={name} seat={4} size={30} />
+        <span className="hidden font-medium sm:inline">{name}</span>
+      </span>
+      <Button className="h-9" onClick={() => void auth.signOut()}>
+        Sign out
+      </Button>
+    </>
+  );
+}
+
+/** Lobby, room settings, waiting room and game, for the signed-in player. */
 export function PlayPage() {
   const auth = useAuth();
   const client = useGame(auth.token);
   const me = auth.userId ?? '';
+  const [pawn, setPawn] = useState<PawnShape>('Classic');
+  const [setup, setSetup] = useState<{ maxPlayers: number } | null>(null);
+
+  // Each new screen opens at the top.
+  const screenKey = client.gameOver ? 'over' : `${client.room?.status ?? 'none'}-${setup ? 'setup' : 'lobby'}`;
+  useEffect(() => {
+    window.scrollTo?.({ top: 0 });
+  }, [screenKey]);
 
   if (client.connection === 'unauthorized') {
-    return <Notice tone="danger" title="The game server did not accept your sign-in.">Sign out and sign in again.</Notice>;
+    return (
+      <Shell>
+        <Notice tone="danger" title="The game server did not accept your sign-in.">
+          Sign out and sign in again.
+        </Notice>
+      </Shell>
+    );
   }
   if (client.gameOver) return <GameOver result={client.gameOver} room={client.room} me={me} onDone={client.clearGameOver} />;
   const room = client.room;
   if (room?.status === 'playing' && room.game) return <GameScreen room={room} game={room.game} me={me} client={client} />;
   if (client.connection === 'online' && !client.ready) return <Loading what="your game" />;
+
+  const offline =
+    client.connection !== 'online' ? (
+      <div className="mb-4">
+        <Notice title={client.connection === 'connecting' ? 'Connecting to the game server…' : 'Not connected to the game server.'}>
+          {client.connection === 'offline' && 'Check that the game server is running. This page reconnects by itself.'}
+        </Notice>
+      </div>
+    ) : null;
+
+  if (room?.status === 'waiting') {
+    return (
+      <Shell right={<Account />}>
+        {offline}
+        <WaitingRoom room={room} me={me} client={client} />
+      </Shell>
+    );
+  }
+  if (setup) {
+    return (
+      <Shell
+        right={
+          <button type="button" onClick={() => setSetup(null)} className="text-sm font-semibold hover:underline">
+            ← Back to lobby
+          </button>
+        }
+      >
+        {offline}
+        <RoomSetup client={client} pawn={pawn} initialPlayers={setup.maxPlayers} onCancel={() => setSetup(null)} />
+      </Shell>
+    );
+  }
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
-      {client.connection !== 'online' && (
-        <div className="mb-4">
-          <Notice title={client.connection === 'connecting' ? 'Connecting to the game server…' : 'Not connected to the game server.'}>
-            {client.connection === 'offline' && 'Check that the game server is running. This page reconnects by itself.'}
-          </Notice>
-        </div>
-      )}
-      {room?.status === 'waiting' ? <WaitingRoom room={room} me={me} client={client} /> : <Lobby client={client} />}
+    <Shell right={<Account />}>
+      {offline}
+      <Lobby client={client} pawn={pawn} setPawn={setPawn} onStart={(maxPlayers) => setSetup({ maxPlayers })} />
+    </Shell>
+  );
+}
+
+function Shell({ children, right }: { children: ReactNode; right?: ReactNode }) {
+  return (
+    <div className="mx-auto max-w-6xl px-4 pb-10 sm:px-8">
+      <TopBar right={right} />
+      {children}
+      <p className="mt-10 text-xs text-ink-soft">Dice and Deeds is an independent game with original artwork, names and rules.</p>
     </div>
   );
 }
 
-function PawnPicker({ value, onChange }: { value: string; onChange: (p: string) => void }) {
-  return (
-    <fieldset>
-      <legend className="text-sm font-medium">Your pawn</legend>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {PAWNS.map((p) => (
-          <button
-            key={p}
-            type="button"
-            aria-pressed={value === p}
-            onClick={() => onChange(p)}
-            className={`h-9 rounded-md border px-3 text-sm ${value === p ? 'border-ink bg-ink text-white' : 'border-line bg-surface hover:border-ink-soft/40'}`}
-          >
-            {p}
-          </button>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
+// ---------------------------------------------------------------------------
+// Lobby
+// ---------------------------------------------------------------------------
 
-function Lobby({ client }: { client: GameClient }) {
-  const [pawn, setPawn] = useState<string>('Classic');
+function Lobby({ client, pawn, setPawn, onStart }: { client: GameClient; pawn: PawnShape; setPawn: (p: PawnShape) => void; onStart: (maxPlayers: number) => void }) {
+  const pics = usePawnPictures();
   const [maxPlayers, setMaxPlayers] = useState(4);
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const run = async (fn: () => Promise<Ack<RoomView>>) => {
+  const join = async (e: FormEvent) => {
+    e.preventDefault();
     setBusy(true);
     setError(null);
-    const res = await fn();
+    const res = await client.joinRoom(code, pawn);
     setBusy(false);
     if (!res.ok) setError(res.error);
-  };
-  const join = (e: FormEvent) => {
-    e.preventDefault();
-    void run(() => client.joinRoom(code.trim().toUpperCase(), pawn));
   };
 
   return (
     <div>
-      <h1 className="text-3xl font-semibold tracking-tight">Play Dice and Deeds</h1>
-      <p className="mt-1 text-ink-soft">Start a room and share its code, or join a friend's room. Everyone starts with {formatRupees(15000)}.</p>
-      <div className="mt-6">
-        <PawnPicker value={pawn} onChange={setPawn} />
-      </div>
-      <div className="mt-6 grid gap-4 sm:grid-cols-2">
-        <section className="rounded-xl border border-line bg-surface p-5">
-          <h2 className="font-semibold">Start a room</h2>
-          <label htmlFor="max" className="mt-3 block text-sm">Players</label>
-          <select id="max" value={maxPlayers} onChange={(e) => setMaxPlayers(Number(e.target.value))} className={`${inputClass} mt-1`}>
-            {Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => i + MIN_PLAYERS).map((n) => (
-              <option key={n} value={n}>Up to {n}</option>
-            ))}
-          </select>
-          <Button variant="primary" className="mt-4" disabled={busy || client.connection !== 'online'} onClick={() => void run(() => client.createRoom({ maxPlayers, pawn }))}>
+      <section className="grid items-center gap-8 pt-6 md:grid-cols-[1fr_420px]">
+        <div>
+          <Pill>LOBBY · 2 TO 8 PLAYERS</Pill>
+          <h1 className="font-display mt-4 text-5xl leading-[1.05] font-bold sm:text-6xl">
+            Play Dice <span className="block">and Deeds</span>
+          </h1>
+          <p className="mt-4 max-w-md text-ink-soft">Start a room and share its code, or join a friend's room. Everyone starts with {formatRupees(DEFAULT_SETTINGS.startingCash)}.</p>
+        </div>
+        <BoardPicture className="hidden md:block" />
+      </section>
+
+      <section aria-labelledby="pawn-h" className="mt-10">
+        <div className="flex items-baseline justify-between">
+          <h2 id="pawn-h" className="font-display text-xl font-bold">
+            Your pawn
+          </h2>
+          <p className="text-xs text-ink-soft">
+            Selected: <span className="font-semibold text-ink">{pawn}</span>
+          </p>
+        </div>
+        <div role="radiogroup" aria-label="Your pawn" className="mt-3 grid grid-cols-4 gap-3 sm:grid-cols-8">
+          {PAWNS.map((p) => (
+            <button
+              key={p}
+              type="button"
+              role="radio"
+              aria-checked={pawn === p}
+              onClick={() => setPawn(p)}
+              className={`flex flex-col items-center rounded-xl border bg-surface px-2 pt-3 pb-2 transition-colors ${pawn === p ? 'border-ink ring-2 ring-ink' : 'border-line hover:border-ink/30'}`}
+            >
+              {pics[p] ? (
+                <img src={pics[p]} alt="" className="size-20 object-contain" />
+              ) : (
+                <span aria-hidden className="m-5 size-10 rounded-full" style={{ background: PAWN_COLORS[p][0] }} />
+              )}
+              <span className="mt-1 text-xs font-semibold">{p}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <div className="mt-8 grid gap-4 md:grid-cols-2">
+        <section aria-labelledby="start-h" className="rounded-2xl bg-night p-6 text-white">
+          <ColorBar />
+          <h2 id="start-h" className="font-display mt-5 text-2xl font-bold">
             Start a room
+          </h2>
+          <p className="mt-1 text-sm text-white/65">You get a six-letter code to share with friends.</p>
+          <p className="mt-5 text-xs font-semibold text-white/80">Players, up to</p>
+          <div className="mt-2">
+            <Segmented label="Players, up to" options={PLAYER_COUNTS} value={maxPlayers} onChange={setMaxPlayers} dark />
+          </div>
+          <Button variant="primary" className="mt-6 w-full" disabled={client.connection !== 'online'} onClick={() => onStart(maxPlayers)}>
+            Start a room for {maxPlayers} players
           </Button>
         </section>
-        <form onSubmit={join} className="rounded-xl border border-line bg-surface p-5">
-          <h2 className="font-semibold">Join a room</h2>
-          <label htmlFor="code" className="mt-3 block text-sm">Room code</label>
+
+        <form onSubmit={join} aria-labelledby="join-h" className="rounded-2xl border border-line bg-surface p-6">
+          <ColorBar reverse />
+          <h2 id="join-h" className="font-display mt-5 text-2xl font-bold">
+            Join a room
+          </h2>
+          <p className="mt-1 text-sm text-ink-soft">Got a code from a friend? Enter it to take your seat.</p>
+          <label htmlFor="code" className="mt-5 block text-xs font-semibold">
+            Room code
+          </label>
           <input
             id="code"
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6))}
-            placeholder="ABCDEF"
+            placeholder="A B C D E F"
             autoComplete="off"
-            className={`${inputClass} mt-1 w-40 font-semibold tracking-[0.2em]`}
+            className={`${inputClass} mt-2 h-12 text-lg font-semibold tracking-[0.35em]`}
           />
-          <div>
-            <Button type="submit" variant="primary" className="mt-4" disabled={busy || code.length !== 6 || client.connection !== 'online'}>
-              Join
-            </Button>
-          </div>
+          <Button type="submit" variant="dark" className="mt-6 w-full" disabled={busy || code.length !== 6 || client.connection !== 'online'}>
+            Join room
+          </Button>
+          {error && (
+            <p role="alert" className="mt-3 text-sm text-danger">
+              {error}
+            </p>
+          )}
         </form>
       </div>
-      {error && (
-        <p role="alert" className="mt-4 text-sm text-danger">
-          {error}
-        </p>
-      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Room settings (step 2 of 2) and the waiting room
+// ---------------------------------------------------------------------------
+
+function Card({ dot, title, children }: { dot: string; title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="rounded-2xl border border-line bg-surface p-6">
+      <h2 className="flex items-center gap-2 font-semibold">
+        <span aria-hidden className="size-2.5 rounded-full" style={{ background: dot }} />
+        {title}
+      </h2>
+      <div className="mt-4 space-y-5">{children}</div>
+    </section>
+  );
+}
+
+function Label({ children }: { children: ReactNode }) {
+  return <p className="mb-2 text-xs font-semibold">{children}</p>;
+}
+
+/** The dark summary panel with the room code and the seats. */
+function TablePanel({
+  code,
+  settings,
+  maxPlayers,
+  seats,
+  children,
+}: {
+  code: string | null;
+  settings: RoomSettings;
+  maxPlayers: number;
+  seats: { name: string; seat: number; offline?: boolean }[];
+  children: ReactNode;
+}) {
+  return (
+    <aside className="rounded-2xl bg-night p-6 text-white lg:sticky lg:top-6">
+      <ColorBar />
+      <p className="mt-5 text-[11px] font-semibold tracking-wider text-white/60">ROOM CODE</p>
+      <p className="font-display text-5xl font-bold tracking-[0.12em]">{code ?? '······'}</p>
+      <p className="mt-1 text-xs text-white/60">{code ? 'Share this code so friends can join.' : 'Your code appears once the room is created.'}</p>
+      <p className="font-display mt-5 text-xl font-bold">{settings.name || 'Untitled table'}</p>
+      <p className="mt-1 text-xs text-white/60">{roomSummary(maxPlayers, settings)}</p>
+      <ul className="mt-4 grid grid-cols-4 gap-2">
+        {Array.from({ length: MAX_PLAYERS }, (_, i) => {
+          const taken = seats[i];
+          const open = i < maxPlayers;
+          return (
+            <li key={i} className={`flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border text-[11px] ${open ? 'border-white/15 bg-white/5' : 'border-white/5 text-white/30'}`}>
+              {taken ? (
+                <>
+                  <Avatar name={taken.name} seat={taken.seat} size={26} />
+                  <span className="max-w-full truncate px-1">{taken.name}</span>
+                </>
+              ) : (
+                <>
+                  <span aria-hidden className="size-6 rounded-full border border-dashed border-white/25" />
+                  {open ? 'Open' : 'Off'}
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-6 space-y-2">{children}</div>
+    </aside>
+  );
+}
+
+function RoomSetup({ client, pawn, initialPlayers, onCancel }: { client: GameClient; pawn: PawnShape; initialPlayers: number; onCancel: () => void }) {
+  const auth = useAuth();
+  const myName = auth.username ?? 'You';
+  const [maxPlayers, setMaxPlayers] = useState(initialPlayers);
+  const [settings, setSettings] = useState<RoomSettings>({ ...DEFAULT_SETTINGS, name: `${myName}'s table` });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (patch: Partial<RoomSettings>) => setSettings((s) => ({ ...s, ...patch }));
+
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    const res: Ack<RoomView> = await client.createRoom({ maxPlayers, pawn, settings });
+    setBusy(false);
+    if (!res.ok) setError(res.error);
+  };
+
+  return (
+    <div className="pt-4">
+      <Pill>NEW ROOM · STEP 2 OF 2</Pill>
+      <h1 className="font-display mt-4 text-5xl font-bold">Room settings</h1>
+      <p className="mt-2 text-ink-soft">Set up the table before your friends join. Settings are fixed once the room is created.</p>
+
+      <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1fr_380px]">
+        <div className="space-y-4">
+          <Card dot="#7B5CFF" title="The table">
+            <div>
+              <label htmlFor="room-name" className="mb-2 block text-xs font-semibold">
+                Room name
+              </label>
+              <input id="room-name" maxLength={40} value={settings.name} onChange={(e) => set({ name: e.target.value })} className={inputClass} />
+            </div>
+            <div>
+              <Label>Players, up to</Label>
+              <Segmented label="Players, up to" options={PLAYER_COUNTS} value={maxPlayers} onChange={setMaxPlayers} />
+            </div>
+          </Card>
+
+          <Card dot="#FFC60A" title="Money and time">
+            <div>
+              <Label>Starting cash</Label>
+              <Segmented label="Starting cash" options={STARTING_CASH_OPTIONS} value={settings.startingCash as (typeof STARTING_CASH_OPTIONS)[number]} onChange={(v) => set({ startingCash: v })} render={formatRupees} />
+            </div>
+            <div>
+              <Label>Turn timer</Label>
+              <Segmented label="Turn timer" options={TURN_TIMER_OPTIONS} value={settings.turnTimerSec} onChange={(v) => set({ turnTimerSec: v })} render={timerText} />
+            </div>
+          </Card>
+
+          <Card dot="#F2545B" title="House rules">
+            <ul className="-my-2 divide-y divide-line">
+              {RULE_KEYS.map((k) => (
+                <li key={k} className="flex items-center justify-between gap-4 py-3">
+                  <div>
+                    <p className="text-sm font-semibold">{RULE_LABELS[k].title}</p>
+                    <p className="text-xs text-ink-soft">{RULE_LABELS[k].detail}</p>
+                  </div>
+                  <Toggle label={RULE_LABELS[k].title} checked={settings[k]} onChange={(v) => set({ [k]: v })} />
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
+
+        <TablePanel code={null} settings={settings} maxPlayers={maxPlayers} seats={[{ name: myName, seat: 0 }]}>
+          <Button variant="primary" className="w-full" disabled={busy || client.connection !== 'online'} onClick={() => void create()}>
+            {busy ? 'Creating…' : 'Create room'}
+          </Button>
+          <Button variant="ghost" className="w-full text-white/80 hover:text-white" onClick={onCancel}>
+            Cancel
+          </Button>
+          {error && (
+            <p role="alert" className="text-sm text-[#FF9B9E]">
+              {error}
+            </p>
+          )}
+        </TablePanel>
+      </div>
     </div>
   );
 }
@@ -123,6 +396,7 @@ function WaitingRoom({ room, me, client }: { room: RoomView; me: string; client:
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const isHost = room.hostId === me;
+  const s = room.settings;
   const start = async () => {
     setError(null);
     const res = await client.startGame();
@@ -137,74 +411,90 @@ function WaitingRoom({ room, me, client }: { room: RoomView; me: string; client:
       // Clipboard may be blocked; the code is on screen anyway.
     }
   };
+  const rows: [string, string][] = [
+    ['Players, up to', String(room.maxPlayers)],
+    ['Starting cash', formatRupees(s.startingCash)],
+    ['Turn timer', timerText(s.turnTimerSec)],
+    ...RULE_KEYS.map((k): [string, string] => [RULE_LABELS[k].title, s[k] ? 'On' : 'Off']),
+  ];
 
   return (
-    <div className="max-w-xl">
-      <p className="text-sm text-ink-soft">Room code</p>
-      <div className="flex items-center gap-3">
-        <p className="text-5xl font-semibold tracking-[0.18em]">{room.code}</p>
-        <Button onClick={() => void copy()}>{copied ? 'Copied' : 'Copy'}</Button>
-      </div>
-      <p className="mt-2 text-sm text-ink-soft">Share this code. Up to {room.maxPlayers} players.</p>
+    <div className="pt-4">
+      <Pill>WAITING FOR PLAYERS</Pill>
+      <h1 className="font-display mt-4 text-5xl font-bold">{s.name || 'Your table'}</h1>
+      <p className="mt-2 text-ink-soft">{isHost ? 'Share the code. Start the game when everyone has a seat.' : 'You have a seat. The host starts the game.'}</p>
 
-      <h2 className="mt-6 font-semibold">Players ({room.players.length})</h2>
-      <ul className="mt-2 space-y-1.5">
-        {room.players.map((p) => (
-          <li key={p.playerId} className="flex items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2">
-            <span aria-hidden className="size-3 rounded-full" style={{ background: seatColor(p.seat) }} />
-            <span className="flex-1 text-sm font-medium">
-              {p.username ?? `Player ${p.seat + 1}`}
-              {p.playerId === me && <span className="ml-1 text-xs text-ink-soft">(you)</span>}
-              {p.playerId === room.hostId && <span className="ml-1 text-xs text-ink-soft">· host</span>}
-            </span>
-            <span className="text-xs text-ink-soft">{p.pawn ?? 'Classic'}{p.connected ? '' : ' · offline'}</span>
-          </li>
-        ))}
-      </ul>
+      <div className="mt-8 grid items-start gap-6 lg:grid-cols-[1fr_380px]">
+        <Card dot="#1FB5A6" title="Table settings">
+          <dl className="-my-2 divide-y divide-line">
+            {rows.map(([k, v]) => (
+              <div key={k} className="flex justify-between py-2.5 text-sm">
+                <dt className="text-ink-soft">{k}</dt>
+                <dd className="font-semibold">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
 
-      <div className="mt-6 flex gap-2">
-        {isHost ? (
-          <Button variant="primary" disabled={room.players.length < 2} onClick={() => void start()}>
-            {room.players.length < 2 ? 'Waiting for players…' : 'Start the game'}
+        <TablePanel
+          code={room.code}
+          settings={s}
+          maxPlayers={room.maxPlayers}
+          seats={room.players.map((p) => ({ name: p.username ?? `Player ${p.seat + 1}`, seat: p.seat }))}
+        >
+          <Button className="w-full border-white/20 bg-transparent text-white hover:border-white/50" onClick={() => void copy()}>
+            {copied ? 'Copied' : 'Copy code'}
           </Button>
-        ) : (
-          <p className="self-center text-sm text-ink-soft">Waiting for the host to start.</p>
-        )}
-        <Button onClick={() => void client.leaveRoom()}>Leave room</Button>
+          {isHost ? (
+            <Button variant="primary" className="w-full" disabled={room.players.length < 2} onClick={() => void start()}>
+              {room.players.length < 2 ? 'Waiting for players…' : `Start the game (${room.players.length} players)`}
+            </Button>
+          ) : (
+            <p className="py-2 text-center text-sm text-white/70">Waiting for the host to start.</p>
+          )}
+          <Button variant="ghost" className="w-full text-white/80 hover:text-white" onClick={() => void client.leaveRoom()}>
+            Leave room
+          </Button>
+          {error && (
+            <p role="alert" className="text-sm text-[#FF9B9E]">
+              {error}
+            </p>
+          )}
+        </TablePanel>
       </div>
-      {error && (
-        <p role="alert" className="mt-3 text-sm text-danger">
-          {error}
-        </p>
-      )}
     </div>
   );
 }
 
 function GameOver({ result, room, me, onDone }: { result: GameOverView; room: RoomView | null; me: string; onDone: () => void }) {
-  const name = (id: string) => room?.players.find((p) => p.playerId === id)?.username ?? 'A player';
+  const player = (id: string) => room?.players.find((p) => p.playerId === id);
+  const name = (id: string) => player(id)?.username ?? 'A player';
   return (
-    <div className="mx-auto max-w-xl px-4 py-10">
-      <h1 className="text-3xl font-semibold tracking-tight">
-        {result.winnerId === me ? 'You won!' : result.winnerId ? `${name(result.winnerId)} wins` : 'Game over'}
-      </h1>
-      <p className="mt-1 text-ink-soft">{result.reason === 'time_limit' ? 'Time ran out; the richest player wins.' : 'Last player standing.'}</p>
-      <ol className="mt-6 space-y-1.5">
-        {result.results.map((r) => (
-          <li key={r.player_id} className="flex items-center justify-between rounded-lg border border-line bg-surface px-4 py-2 text-sm">
-            <span>
-              <span className="num mr-2 font-semibold">{r.placement}.</span>
-              {name(r.player_id)}
-              {r.player_id === me && <span className="ml-1 text-ink-soft">(you)</span>}
-              {r.is_bankrupt && <span className="ml-1 text-ink-soft">· bankrupt</span>}
-            </span>
-            <span className="num font-semibold">{formatRupees(r.final_net_worth)}</span>
-          </li>
-        ))}
-      </ol>
-      <Button variant="primary" className="mt-6" onClick={onDone}>
-        Back to the lobby
-      </Button>
-    </div>
+    <Shell right={<Account />}>
+      <div className="mx-auto max-w-xl pt-6">
+        <Pill>GAME OVER</Pill>
+        <h1 className="font-display mt-4 text-5xl font-bold">
+          {result.winnerId === me ? 'You won!' : result.winnerId ? `${name(result.winnerId)} wins` : 'Game over'}
+        </h1>
+        <p className="mt-2 text-ink-soft">{result.reason === 'time_limit' ? 'Time ran out; the richest player wins.' : 'Last player standing.'}</p>
+        <ol className="mt-6 space-y-2">
+          {result.results.map((r) => (
+            <li key={r.player_id} className={`flex items-center gap-3 rounded-xl border bg-surface px-4 py-3 text-sm ${r.is_winner ? 'border-ink' : 'border-line'}`}>
+              <span className="num w-5 font-semibold">{r.placement}</span>
+              <Avatar name={name(r.player_id)} seat={player(r.player_id)?.seat ?? 0} size={28} />
+              <span className="flex-1">
+                {name(r.player_id)}
+                {r.player_id === me && <span className="ml-1 text-ink-soft">(you)</span>}
+                {r.is_bankrupt && <span className="ml-1 text-ink-soft">· bankrupt</span>}
+              </span>
+              <span className="num font-semibold">{formatRupees(r.final_net_worth)}</span>
+            </li>
+          ))}
+        </ol>
+        <Button variant="primary" className="mt-6" onClick={onDone}>
+          Back to the lobby
+        </Button>
+      </div>
+    </Shell>
   );
 }

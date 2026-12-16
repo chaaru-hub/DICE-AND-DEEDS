@@ -1,4 +1,5 @@
 import type { DeckId } from './cards';
+import type { GameRules } from './settings';
 
 export interface GamePlayer {
   id: string;
@@ -58,6 +59,7 @@ export interface GameState {
   decks: Record<DeckId, string[]>;
   lastCard: { cardId: string; playerId: string } | null;
   winner: string | null;
+  rules: GameRules;
 }
 
 /** What every player sees: everything except the deck order. */

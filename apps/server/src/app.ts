@@ -14,7 +14,7 @@ export interface GameServerOptions {
   logger: Logger;
   gameTimeLimitMs?: number;
   roomOptions?: Partial<
-    Pick<RoomManagerOptions, 'now' | 'newId' | 'newCode' | 'emptyWaitingRoomGraceMs' | 'rng' | 'turnTimeoutMs' | 'offlineTurnTimeoutMs' | 'lookupUsername'>
+    Pick<RoomManagerOptions, 'now' | 'newId' | 'newCode' | 'emptyWaitingRoomGraceMs' | 'rng' | 'offlineTurnTimeoutMs' | 'lookupUsername'>
   >;
 }
 

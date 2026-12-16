@@ -278,7 +278,7 @@ describe('RoomManager game', () => {
 
   it('plays the turn of a player who has dropped out, so the game never stalls', async () => {
     vi.useFakeTimers();
-    const { rooms } = await startedGame({ rng: dice([1, 2]), offlineTurnTimeoutMs: 5_000, turnTimeoutMs: 60_000 });
+    const { rooms } = await startedGame({ rng: dice([1, 2]), offlineTurnTimeoutMs: 5_000 });
     rooms.disconnect('alice', 's-alice');
     vi.advanceTimersByTime(4_999);
     expect(rooms.getRoom('AAAAAA')?.game?.current).toBe('alice');
@@ -288,9 +288,58 @@ describe('RoomManager game', () => {
     expect(game?.properties[3]?.owner).toBeNull();
   });
 
+  it('uses the room settings: starting cash, rules and turn timer', async () => {
+    vi.useFakeTimers();
+    const ctx = setup({ rng: dice([1, 2]) });
+    const created = await ctx.rooms.createRoom('alice', 's-alice', {
+      settings: { name: "  Mira's   table ", startingCash: 25_000, turnTimerSec: 30, mortgagesAllowed: false },
+    });
+    expect(created.ok && created.data.settings).toMatchObject({ name: "Mira's table", startingCash: 25_000, turnTimerSec: 30, mortgagesAllowed: false, buildEvenly: true });
+    ctx.rooms.joinRoom('bob', 's-bob', { code: 'AAAAAA' });
+    ctx.rooms.startGame('alice');
+    const room = ctx.rooms.getRoom('AAAAAA');
+    expect(room?.game?.players.map((p) => p.cash)).toEqual([25_000, 25_000]);
+    expect(room?.game?.rules.mortgagesAllowed).toBe(false);
+    expect(room?.turnDeadline).toBe(Date.now() + 30_000);
+    vi.advanceTimersByTime(30_000);
+    expect(ctx.rooms.getRoom('AAAAAA')?.game?.current).toBe('bob');
+  });
+
+  it('bad settings fall back to the defaults', async () => {
+    const ctx = setup();
+    const created = await ctx.rooms.createRoom('alice', 's-alice', { settings: { startingCash: 999_999, turnTimerSec: 45 as 30 } });
+    expect(created.ok && created.data.settings).toMatchObject({ startingCash: 15_000, turnTimerSec: 60 });
+  });
+
+  it('with the turn timer off, a connected player is never rushed', async () => {
+    vi.useFakeTimers();
+    const ctx = setup({ rng: dice([1, 2]) });
+    await ctx.rooms.createRoom('alice', 's-alice', { settings: { turnTimerSec: 0 } });
+    ctx.rooms.joinRoom('bob', 's-bob', { code: 'AAAAAA' });
+    ctx.rooms.startGame('alice');
+    expect(ctx.rooms.getRoom('AAAAAA')?.turnDeadline).toBeNull();
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(ctx.rooms.getRoom('AAAAAA')?.game?.current).toBe('alice');
+  });
+
+  it('the turn timer runs once per turn, not once per move', async () => {
+    vi.useFakeTimers();
+    const ctx = setup({ rng: dice([2, 4]) });
+    await ctx.rooms.createRoom('alice', 's-alice', { settings: { turnTimerSec: 30 } });
+    ctx.rooms.joinRoom('bob', 's-bob', { code: 'AAAAAA' });
+    ctx.rooms.startGame('alice');
+    const deadline = ctx.rooms.getRoom('AAAAAA')?.turnDeadline;
+    vi.advanceTimersByTime(10_000);
+    ctx.rooms.gameAction('alice', { type: 'roll' }); // lands on Agra: buy or not
+    expect(ctx.rooms.getRoom('AAAAAA')?.turnDeadline).toBe(deadline);
+    ctx.rooms.gameAction('alice', { type: 'decline' });
+    ctx.rooms.gameAction('alice', { type: 'end_turn' });
+    expect(ctx.rooms.getRoom('AAAAAA')?.turnDeadline).toBe(Date.now() + 30_000); // bob's own 30 seconds
+  });
+
   it('a connected player gets the longer deadline', async () => {
     vi.useFakeTimers();
-    const { rooms } = await startedGame({ rng: dice([1, 2]), offlineTurnTimeoutMs: 5_000, turnTimeoutMs: 60_000 });
+    const { rooms } = await startedGame({ rng: dice([1, 2]), offlineTurnTimeoutMs: 5_000 });
     vi.advanceTimersByTime(30_000);
     expect(rooms.getRoom('AAAAAA')?.game?.current).toBe('alice');
     vi.advanceTimersByTime(30_000);

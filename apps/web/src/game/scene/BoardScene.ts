@@ -67,6 +67,21 @@ function cellGroup(i: number, parent: THREE.Object3D): THREE.Group {
   return g;
 }
 
+export type CameraView = 'angled' | 'top' | 'low';
+
+export interface SceneOptions {
+  /** Drag, zoom and click. Off for decorative boards. */
+  interactive?: boolean;
+  /** Slowly turn the board (decorative boards). */
+  autoRotate?: boolean;
+  /** Needed to read the picture back (snapshots). */
+  preserveDrawingBuffer?: boolean;
+  /** Fixed pixel size, for a canvas that is not on the page. */
+  fixedSize?: [number, number];
+  /** Below 1 moves the camera closer (e.g. 0.75). */
+  zoom?: number;
+}
+
 export class BoardScene {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -86,15 +101,16 @@ export class BoardScene {
   private readonly orbit = { az: 0.35, ph: 0.82, r: 15.5 };
   private readonly target = { az: 0.35, ph: 0.82, r: 15.5 };
   private drag: { x: number; y: number; moved: boolean } | null = null;
-  private view: 'angled' | 'top' = 'angled';
+  private view: CameraView = 'angled';
   private lastFrame = 0;
   private readonly raycaster = new THREE.Raycaster();
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly onSpaceClick: (index: number) => void,
+    private readonly options: SceneOptions = {},
   ) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: options.preserveDrawingBuffer ?? false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -183,10 +199,12 @@ export class BoardScene {
 
     s.add(this.gBuildings, this.gOwners, this.gPawns);
 
-    canvas.addEventListener('pointerdown', this.onPointerDown);
-    canvas.addEventListener('pointermove', this.onPointerMove);
-    canvas.addEventListener('pointerup', this.onPointerUp);
-    canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    if (options.interactive !== false) {
+      canvas.addEventListener('pointerdown', this.onPointerDown);
+      canvas.addEventListener('pointermove', this.onPointerMove);
+      canvas.addEventListener('pointerup', this.onPointerUp);
+      canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    }
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
     this.resize();
@@ -196,10 +214,22 @@ export class BoardScene {
   }
 
   /** Points the camera from straight above or back to the angled view. */
-  setView(view: 'angled' | 'top'): void {
+  setView(view: CameraView): void {
     this.view = view;
-    if (view === 'top') Object.assign(this.target, { az: 0, ph: 0.02, r: this.fitRadius('top') });
-    else Object.assign(this.target, { az: 0.35, ph: 0.82, r: this.fitRadius('angled') });
+    const ph = { top: 0.02, angled: 0.82, low: 1.12 }[view];
+    Object.assign(this.target, { az: view === 'top' ? 0 : this.target.az, ph, r: this.fitRadius(view) });
+  }
+
+  /** Turns the board a quarter-ish step left (-1) or right (+1). */
+  rotate(direction: -1 | 1): void {
+    this.target.az += direction * (Math.PI / 4);
+  }
+
+  /** Draws one frame now, at the target camera (for snapshots). */
+  renderNow(): void {
+    Object.assign(this.orbit, this.target);
+    this.placeCamera();
+    this.renderer.render(this.scene, this.camera);
   }
 
   /** Shows the server's state. Pawn positions catch up once animations finish. */
@@ -310,17 +340,24 @@ export class BoardScene {
     const t = this.target;
     // Ease by elapsed time, so slow frame rates still settle quickly.
     const k = 1 - Math.exp(-Math.min(0.5, (now - this.lastFrame) / 1000) * 7);
+    const dt = Math.min(0.5, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
+    if (this.options.autoRotate && !this.drag) t.az += dt * 0.12;
     if (!this.drag) {
       o.az += (t.az - o.az) * k;
       o.ph += (t.ph - o.ph) * k;
       o.r += (t.r - o.r) * k;
     }
-    this.camera.position.set(o.r * Math.sin(o.ph) * Math.sin(o.az), o.r * Math.cos(o.ph), o.r * Math.sin(o.ph) * Math.cos(o.az));
-    this.camera.lookAt(0, -0.3, 0);
+    this.placeCamera();
     this.renderer.render(this.scene, this.camera);
     this.frame = requestAnimationFrame(this.loop);
   };
+
+  private placeCamera(): void {
+    const o = this.orbit;
+    this.camera.position.set(o.r * Math.sin(o.ph) * Math.sin(o.az), o.r * Math.cos(o.ph), o.r * Math.sin(o.ph) * Math.cos(o.az));
+    this.camera.lookAt(0, -0.3, 0);
+  }
 
   private step(now: number): void {
     if (!this.current) {
@@ -405,15 +442,23 @@ export class BoardScene {
   }
 
   /** Camera distance that fits the whole board in the current view. */
-  private fitRadius(view: 'angled' | 'top' = this.view): number {
+  private fitRadius(view: CameraView = this.view): number {
     const aspect = this.camera.aspect || 1;
-    // The angled view sees the board corner-on, so it needs more width.
-    return view === 'top' ? 17 * Math.max(1, 1.05 / aspect) : 17 * Math.max(1, 1.25 / aspect);
+    const zoom = this.options.zoom ?? 1;
+    return zoom * this.baseRadius(view, aspect);
+  }
+
+  private baseRadius(view: CameraView, aspect: number): number {
+    // The angled and low views see the board corner-on, so they need more width.
+    if (view === 'top') return 17 * Math.max(1, 1.05 / aspect);
+    if (view === 'low') return 15 * Math.max(1, 1.15 / aspect);
+    return 16 * Math.max(1, 1.2 / aspect);
   }
 
   private resize(): void {
-    const w = this.canvas.clientWidth || 1;
-    const h = this.canvas.clientHeight || 1;
+    const [fw, fh] = this.options.fixedSize ?? [0, 0];
+    const w = fw || this.canvas.clientWidth || 1;
+    const h = fh || this.canvas.clientHeight || 1;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();

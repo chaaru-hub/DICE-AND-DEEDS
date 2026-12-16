@@ -140,6 +140,16 @@ describe('socket server', () => {
     expect(board.game?.players.find((p) => p.id === 'alice')?.position).toBeGreaterThan(0);
   });
 
+  it('creates a room with the settings sent from the browser', async () => {
+    const alice = await connect('token-alice');
+    const res: Ack<RoomView> = await alice.emitWithAck('room:create', {
+      maxPlayers: 3,
+      settings: { name: "Alice's table", startingCash: 20000, turnTimerSec: 90, doubleSalaryOnStart: true },
+    });
+    expect(res.ok && res.data.settings).toMatchObject({ name: "Alice's table", startingCash: 20000, turnTimerSec: 90, doubleSalaryOnStart: true });
+    expect(res.ok && res.data.maxPlayers).toBe(3);
+  });
+
   it('survives garbage payloads and missing acks', async () => {
     const alice = await connect('token-alice');
     const raw = alice as unknown as { emit: (event: string, ...args: unknown[]) => void };

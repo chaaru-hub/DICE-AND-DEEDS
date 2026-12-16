@@ -10,6 +10,9 @@ export * from './game/board';
 export * from './game/cards';
 export * from './game/types';
 export * from './devPlayers';
+export * from './game/settings';
+export * from './game/rent';
+import type { RoomSettings } from './game/settings';
 import type { GameAction, GameEvent, GameView } from './game/types';
 
 // ---------------------------------------------------------------------------
@@ -61,6 +64,9 @@ export interface RoomView {
   players: RoomPlayerView[];
   /** The board, once the game has started. */
   game: GameView | null;
+  settings: RoomSettings;
+  /** When the current turn will be played automatically (epoch ms), if timed. */
+  turnDeadline: number | null;
 }
 
 export interface GameOverView {
@@ -73,6 +79,7 @@ export interface GameOverView {
 export interface CreateRoomPayload {
   maxPlayers?: number;
   pawn?: string;
+  settings?: Partial<RoomSettings>;
 }
 
 export interface JoinRoomPayload {

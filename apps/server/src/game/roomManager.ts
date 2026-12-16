@@ -2,7 +2,10 @@ import { randomInt, randomUUID } from 'node:crypto';
 import {
   MAX_PLAYERS,
   MIN_PLAYERS,
+  cleanSettings,
+  rulesOf,
   toView,
+  type RoomSettings,
   type Ack,
   type CreateRoomPayload,
   type EndReason,
@@ -46,7 +49,12 @@ interface Room {
   abandonTimer: ReturnType<typeof setTimeout> | null;
   /** Plays the current turn if the player takes too long. */
   turnTimer: ReturnType<typeof setTimeout> | null;
+  /** Epoch ms when the current turn will be played automatically. */
+  turnDeadline: number | null;
+  /** Whose turn the running timer is for. */
+  timerPlayer: string | null;
   game: GameState | null;
+  settings: RoomSettings;
 }
 
 export interface RoomManagerOptions {
@@ -62,9 +70,7 @@ export interface RoomManagerOptions {
   emptyWaitingRoomGraceMs?: number;
   /** Dice and shuffles. Defaults to crypto randomness. */
   rng?: Rng;
-  /** Time a connected player has for their turn before it is played for them. */
-  turnTimeoutMs?: number;
-  /** Same, for a player who is disconnected. */
+  /** Time a disconnected player has before their turn is played for them. */
   offlineTurnTimeoutMs?: number;
   /** Finds a player's username to show in the room. */
   lookupUsername?: (playerId: string) => Promise<string | null>;
@@ -97,7 +103,6 @@ export class RoomManager {
   private readonly gameTimeLimitMs: number;
   private readonly graceMs: number;
   private readonly rng: Rng;
-  private readonly turnTimeoutMs: number;
   private readonly offlineTurnTimeoutMs: number;
 
   constructor(private readonly options: RoomManagerOptions) {
@@ -107,7 +112,6 @@ export class RoomManager {
     this.gameTimeLimitMs = options.gameTimeLimitMs ?? 0;
     this.graceMs = options.emptyWaitingRoomGraceMs ?? 60_000;
     this.rng = options.rng ?? (() => randomInt(0, 2 ** 32) / 2 ** 32);
-    this.turnTimeoutMs = options.turnTimeoutMs ?? 120_000;
     this.offlineTurnTimeoutMs = options.offlineTurnTimeoutMs ?? 20_000;
   }
 
@@ -173,7 +177,10 @@ export class RoomManager {
         timeLimitTimer: null,
         abandonTimer: null,
         turnTimer: null,
+        turnDeadline: null,
+        timerPlayer: null,
         game: null,
+        settings: cleanSettings(payload.settings),
       };
       room.players.set(userId, this.newPlayer(userId, 0, pawn));
       this.rooms.set(code, room);
@@ -257,7 +264,7 @@ export class RoomManager {
     const room = this.roomFor(userId);
     if (!room) return null;
     this.attachSocket(room, userId, socketId);
-    if (room.game?.current === userId) this.armTurnTimer(room); // back online: full time again
+    if (room.game?.current === userId) this.armTurnTimer(room, true); // back online: full time again
     this.emitState(room);
     return this.view(room);
   }
@@ -271,7 +278,7 @@ export class RoomManager {
     if (player.sockets.size === 0) {
       const at = this.now();
       this.write(room, 'closeSession', () => this.options.db.closeSession(room.id, userId, at));
-      if (room.game?.current === userId) this.armTurnTimer(room); // offline: shorter deadline
+      if (room.game?.current === userId) this.armTurnTimer(room, true); // offline: shorter deadline
     }
     if (room.status === 'waiting' && this.connectedCount(room) === 0 && !room.abandonTimer) {
       room.abandonTimer = setTimeout(() => {
@@ -299,6 +306,7 @@ export class RoomManager {
     room.game = newGame(
       [...room.players.values()].map((p) => ({ id: p.playerId, seat: p.seat, pawn: p.pawn })),
       this.rng,
+      { startingCash: room.settings.startingCash, ...rulesOf(room.settings) },
     );
     this.write(room, 'startGame', () => this.options.db.startGame(room.id, at));
 
@@ -308,9 +316,9 @@ export class RoomManager {
         this.finish(room, 'time_limit');
       }, this.gameTimeLimitMs);
     }
+    this.armTurnTimer(room);
     this.emitState(room);
     this.emitEvents(room, [{ type: 'turn', playerId: room.game.current }]);
-    this.armTurnTimer(room);
     return ok(this.view(room));
   }
 
@@ -405,8 +413,8 @@ export class RoomManager {
       this.finish(room, 'last_player_standing');
       return;
     }
+    this.armTurnTimer(room); // before the broadcast, so it carries the deadline
     this.emitState(room);
-    this.armTurnTimer(room);
   }
 
   /** Fills in the player's username in the background; the room shows it once known. */
@@ -431,16 +439,30 @@ export class RoomManager {
   }
 
   /** Gives the current player a deadline; when it passes, their turn is played for them. */
-  private armTurnTimer(room: Room): void {
+  /**
+   * One deadline per turn: it is kept while the same player keeps acting, and
+   * set again when the turn passes or (force) the player connects or drops.
+   */
+  private armTurnTimer(room: Room, force = false): void {
+    const turnOf = room.game?.current ?? null;
+    if (!force && room.turnTimer && room.timerPlayer === turnOf && room.game?.phase !== 'over') return;
+    room.timerPlayer = turnOf;
     if (room.turnTimer) clearTimeout(room.turnTimer);
     room.turnTimer = null;
+    room.turnDeadline = null;
     if (room.status !== 'playing' || !room.game || room.game.phase === 'over') return;
     const current = room.players.get(room.game.current);
     const online = (current?.sockets.size ?? 0) > 0;
+    // The room's turn timer applies to connected players (0 = no timer);
+    // a disconnected player always gets the short offline deadline.
+    const ms = online ? room.settings.turnTimerSec * 1000 : this.offlineTurnTimeoutMs;
+    if (ms <= 0) return;
+    room.turnDeadline = Date.now() + ms;
     room.turnTimer = setTimeout(() => {
       room.turnTimer = null;
+      room.turnDeadline = null;
       this.playForAbsent(room);
-    }, online ? this.turnTimeoutMs : this.offlineTurnTimeoutMs);
+    }, ms);
   }
 
   private playForAbsent(room: Room): void {
@@ -551,6 +573,8 @@ export class RoomManager {
       maxPlayers: room.maxPlayers,
       startedAt: room.startedAt?.toISOString() ?? null,
       game: room.game ? toView(room.game) : null,
+      settings: room.settings,
+      turnDeadline: room.turnDeadline,
       players: [...room.players.values()]
         .sort((a, b) => a.seat - b.seat)
         .map((p) => ({

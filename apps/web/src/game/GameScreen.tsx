@@ -7,17 +7,19 @@ import {
   cardById,
   formatRupees,
   isOwnable,
-  seatColor,
+  rentFor,
   spaceAt,
   type Ack,
   type GameAction,
+  type GamePlayer,
   type GameView,
   type RoomView,
 } from '@dnd/shared';
-import { Button } from '../components/ui';
+import { Avatar, Brand, Button } from '../components/ui';
 import { Board3D } from './Board3D';
 import { DeedCard } from './DeedCard';
 import { describe } from './describe';
+import type { CameraView } from './scene/BoardScene';
 import type { GameClient } from './useGame';
 
 interface Props {
@@ -29,21 +31,50 @@ interface Props {
 
 const rs = formatRupees;
 
+function citiesOwned(game: GameView, id: string): number {
+  return OWNABLE_INDEXES.filter((i) => game.properties[i]?.owner === id).length;
+}
+
+function statusOf(game: GameView, p: GamePlayer, online: boolean): { text: string; tone: 'go' | 'warn' | 'mute' } {
+  if (p.bankrupt) return { text: 'Out', tone: 'mute' };
+  if (p.id === game.current) {
+    const text = { roll: p.inPause ? 'In PAUSE' : 'To roll', buy: 'Buying', debt: 'Owes money', end: 'Ending turn', over: 'Finished' }[game.phase];
+    return { text, tone: game.phase === 'debt' ? 'warn' : 'go' };
+  }
+  if (!online) return { text: 'Offline', tone: 'mute' };
+  if (p.inPause) return { text: 'In PAUSE', tone: 'mute' };
+  return { text: 'Waiting', tone: 'mute' };
+}
+
+/** Seconds left on the turn timer, ticking. */
+function useCountdown(deadline: number | null): number | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!deadline) return;
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [deadline]);
+  return deadline ? Math.max(0, Math.ceil((deadline - now) / 1000)) : null;
+}
+
 export function GameScreen({ room, game, me, client }: Props) {
+  const [selected, setSelected] = useState<number | null>(null);
   const [deed, setDeed] = useState<number | null>(null);
-  const [view, setView] = useState<'angled' | 'top'>('angled');
+  const [view, setView] = useState<CameraView>('angled');
+  const [turn, setTurn] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [card, setCard] = useState<{ id: number; cardId: string; playerId: string } | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [manage, setManage] = useState(false);
 
   const names = useMemo(() => {
     const map = new Map<string, string>();
     for (const p of room.players) map.set(p.playerId, p.username ?? `Player ${p.seat + 1}`);
     return map;
   }, [room.players]);
-  const name = (id: string) => (id === me ? 'You' : (names.get(id) ?? 'A player'));
   const plainName = (id: string) => names.get(id) ?? 'A player';
+  const name = (id: string) => (id === me ? 'You' : plainName(id));
 
   // Show a drawn card for a few seconds.
   useEffect(() => {
@@ -64,89 +95,161 @@ export function GameScreen({ room, game, me, client }: Props) {
     if (!res.ok) setError(res.error);
   };
 
-  const myTurn = game.current === me && game.phase !== 'over';
   const meP = game.players.find((p) => p.id === me);
-  const currentP = game.players.find((p) => p.id === game.current);
-  const position = meP ? spaceAt(meP.position) : null;
+  const current = game.players.find((p) => p.id === game.current);
+  const myTurn = game.current === me && game.phase !== 'over';
+  const seconds = useCountdown(room.turnDeadline);
+  const s = room.settings;
+  // The space card shows what was clicked, else where the current player stands.
+  const shown = selected ?? current?.position ?? 0;
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)] flex-col lg:flex-row">
-      <div className="relative min-h-[50vh] flex-1 bg-gradient-to-b from-[#F3F5F9] to-[#DCE1EA]">
-        <Board3D game={game} latest={client.latest} view={view} onSpaceClick={setDeed} />
-        <div className="absolute top-3 left-3 flex gap-2">
-          <Button onClick={() => setView(view === 'top' ? 'angled' : 'top')}>{view === 'top' ? 'Angled view' : 'Top view'}</Button>
-        </div>
-        {card && <CardPopup cardId={card.cardId} who={name(card.playerId)} onClose={() => setCard(null)} />}
-      </div>
-
-      <aside className="flex w-full flex-col gap-4 overflow-y-auto border-l border-line bg-surface p-4 lg:w-[380px]">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-xs text-ink-soft">Room</p>
-            <p className="font-semibold tracking-[0.12em]">{room.code}</p>
-          </div>
-          <p className="text-xs text-ink-soft">Turn {game.turn}</p>
+    <div className="flex min-h-screen flex-col bg-paper">
+      {/* Top bar */}
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-5 py-3">
+        <Brand />
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="rounded-full border border-line px-3 py-1.5 text-ink-soft">
+            ROOM <span className="font-semibold tracking-[0.12em] text-ink">{room.code}</span>
+          </span>
+          <span className="hidden rounded-full border border-line px-3 py-1.5 text-ink-soft sm:inline">
+            {game.players.length} players · {rs(s.startingCash)} start · {s.turnTimerSec ? `${s.turnTimerSec} sec turns` : 'no turn timer'}
+          </span>
           {confirmLeave ? (
-            <div className="flex gap-1">
-              <Button onClick={() => void client.leaveRoom()} className="border-danger/40 text-danger">Leave and go bankrupt</Button>
-              <Button onClick={() => setConfirmLeave(false)}>Stay</Button>
-            </div>
+            <>
+              <Button className="h-8 border-danger/40 text-danger" onClick={() => void client.leaveRoom()}>
+                Leave and go bankrupt
+              </Button>
+              <Button className="h-8" onClick={() => setConfirmLeave(false)}>
+                Stay
+              </Button>
+            </>
           ) : (
-            <Button onClick={() => setConfirmLeave(true)}>Leave game</Button>
+            <Button className="h-8" onClick={() => setConfirmLeave(true)}>
+              Leave room
+            </Button>
           )}
         </div>
+      </header>
 
-        {/* Turn */}
-        <section aria-labelledby="turn-h" className="rounded-xl border border-line p-4" style={{ borderTopColor: currentP ? seatColor(currentP.seat) : undefined, borderTopWidth: 4 }}>
-          <h2 id="turn-h" className="font-semibold">{myTurn ? 'Your turn' : `${plainName(game.current)}'s turn`}</h2>
-          {game.dice && (
-            <p className="mt-1 text-sm text-ink-soft">
-              Last roll: <span className="num font-semibold text-ink">{game.dice[0]} + {game.dice[1]} = {game.dice[0] + game.dice[1]}</span>
-            </p>
-          )}
-          {myTurn && meP && position ? (
-            <TurnActions game={game} me={me} busy={busy} act={act} positionName={position.name} />
-          ) : (
-            <p className="mt-2 text-sm text-ink-soft">Waiting for {plainName(game.current)}.</p>
-          )}
-          {error && (
-            <p role="alert" className="mt-2 text-sm text-danger">
-              {error}
-            </p>
-          )}
-        </section>
-
+      <div className="grid flex-1 gap-4 p-4 lg:grid-cols-[250px_1fr_300px]">
         {/* Players */}
-        <section aria-labelledby="players-h">
-          <h2 id="players-h" className="mb-2 text-sm font-semibold">Players</h2>
-          <ul className="space-y-1.5">
-            {game.players.map((p) => {
-              const rp = room.players.find((x) => x.playerId === p.id);
-              return (
-                <li key={p.id} className={`flex items-center gap-3 rounded-lg px-3 py-2 ${p.id === game.current ? 'bg-paper' : ''} ${p.bankrupt ? 'opacity-50' : ''}`}>
-                  <span aria-hidden className="size-3 shrink-0 rounded-full" style={{ background: seatColor(p.seat) }} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {plainName(p.id)}
-                      {p.id === me && <span className="ml-1 text-xs text-ink-soft">(you)</span>}
-                    </p>
-                    <p className="truncate text-xs text-ink-soft">
-                      {p.bankrupt ? 'Out of the game' : `${spaceAt(p.position).name}${p.inPause ? ' · in PAUSE' : ''}${rp && !rp.connected ? ' · offline' : ''}`}
-                    </p>
-                  </div>
-                  <span className="num text-sm font-semibold">{p.bankrupt ? '' : rs(p.cash)}</span>
-                </li>
-              );
-            })}
-          </ul>
+        <aside className="space-y-4">
+          <section aria-labelledby="players-h">
+            <h2 id="players-h" className="mb-2 text-[11px] font-semibold tracking-wider text-ink-soft">
+              PLAYERS
+            </h2>
+            <ul className="space-y-2">
+              {game.players.map((p) => {
+                const rp = room.players.find((x) => x.playerId === p.id);
+                const st = statusOf(game, p, rp?.connected ?? false);
+                const isCurrent = p.id === game.current;
+                return (
+                  <li key={p.id} className={`flex items-center gap-3 rounded-xl border bg-surface px-3 py-2.5 ${isCurrent ? 'border-violet ring-1 ring-violet' : 'border-line'} ${p.bankrupt ? 'opacity-50' : ''}`}>
+                    <Avatar name={plainName(p.id)} seat={p.seat} size={30} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">
+                        {plainName(p.id)}
+                        {p.id === me && <span className="ml-1 text-xs font-normal text-ink-soft">(you)</span>}
+                      </p>
+                      <p className="text-xs text-ink-soft">{citiesOwned(game, p.id)} cities</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="num text-sm font-semibold">{p.bankrupt ? '' : rs(p.cash)}</p>
+                      <p className={`text-[11px] font-medium ${st.tone === 'go' ? 'text-cta' : st.tone === 'warn' ? 'text-danger' : 'text-ink-soft'}`}>{st.text}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+          <MyCities game={game} me={me} title={`${meP ? plainName(me) : 'Your'}'s cities`} onPick={setSelected} />
+        </aside>
+
+        {/* Board */}
+        <section aria-label="Board" className="flex min-h-[480px] flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold tracking-wider text-ink-soft">CAMERA</span>
+              <div role="radiogroup" aria-label="Camera" className="flex gap-1">
+                {(
+                  [
+                    ['top', 'Top'],
+                    ['angled', '3D'],
+                    ['low', 'Low'],
+                  ] as const
+                ).map(([v, label]) => (
+                  <button key={v} type="button" role="radio" aria-checked={view === v} onClick={() => setView(v)} className={`h-8 rounded-lg border px-3 text-xs font-semibold ${view === v ? 'border-ink bg-ink text-white' : 'border-line bg-surface'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex gap-1">
+              <button type="button" onClick={() => setTurn((t) => t - 1)} className="h-8 rounded-lg border border-line bg-surface px-3 text-xs font-semibold">
+                ↺ Turn
+              </button>
+              <button type="button" onClick={() => setTurn((t) => t + 1)} className="h-8 rounded-lg border border-line bg-surface px-3 text-xs font-semibold">
+                Turn ↻
+              </button>
+            </div>
+          </div>
+          <div className="relative mt-3 flex-1 overflow-hidden rounded-2xl bg-gradient-to-b from-[#F3F5F9] to-[#DCE1EA]">
+            <Board3D game={game} latest={client.latest} view={view} turn={turn} onSpaceClick={setSelected} />
+            {myTurn && game.phase === 'roll' && meP && (
+              <div className="absolute inset-x-0 bottom-6 mx-auto w-fit rounded-2xl bg-surface/95 px-6 py-4 text-center shadow-lg">
+                <p className="font-display text-lg font-bold">Your move, {plainName(me)}</p>
+                <Button variant="primary" className="mt-2" disabled={busy} onClick={() => void act({ type: 'roll' })}>
+                  {game.doubles > 0 ? 'Roll again' : 'Roll the dice'}
+                </Button>
+              </div>
+            )}
+            {card && <CardPopup cardId={card.cardId} who={name(card.playerId)} onClose={() => setCard(null)} />}
+          </div>
         </section>
 
-        {/* My properties */}
-        <MyProperties game={game} me={me} busy={busy} act={act} onOpen={setDeed} />
+        {/* Turn, space, log */}
+        <aside className="space-y-4">
+          <section aria-labelledby="turn-h" className="rounded-2xl bg-night p-5 text-white">
+            <p className="text-[11px] font-semibold tracking-wider text-white/60">{myTurn ? 'YOUR TURN' : 'NOW PLAYING'}</p>
+            <div className="mt-2 flex items-center gap-3">
+              {current && <Avatar name={plainName(current.id)} seat={current.seat} size={34} />}
+              <h2 id="turn-h" className="font-display text-xl font-bold">
+                {current ? plainName(current.id) : '—'}
+              </h2>
+            </div>
+            <TimerBar seconds={seconds} total={s.turnTimerSec} />
+            {game.dice && (
+              <p className="mt-3 text-xs text-white/60">
+                Last roll <span className="num font-semibold text-white">{game.dice[0]} + {game.dice[1]} = {game.dice[0] + game.dice[1]}</span>
+              </p>
+            )}
+            {myTurn && meP ? (
+              <TurnActions game={game} me={meP} busy={busy} act={act} />
+            ) : (
+              <p className="mt-4 text-sm text-white/60">Waiting for {current ? plainName(current.id) : 'the next player'}.</p>
+            )}
+            {error && (
+              <p role="alert" className="mt-3 text-sm text-[#FF9B9E]">
+                {error}
+              </p>
+            )}
+          </section>
 
-        {/* Log */}
-        <GameLog client={client} name={name} />
-      </aside>
+          <SpaceCard game={game} index={shown} ownerName={(id) => name(id)} onDeed={() => setDeed(shown)} />
+
+          <div className="grid grid-cols-2 gap-2">
+            <Button disabled={!myTurn} onClick={() => setManage(true)}>
+              Build
+            </Button>
+            <Button disabled={!myTurn || !game.rules.mortgagesAllowed} onClick={() => setManage(true)}>
+              Mortgage
+            </Button>
+          </div>
+
+          <GameLog client={client} name={name} />
+        </aside>
+      </div>
 
       {deed !== null && (
         <DeedCard
@@ -159,114 +262,190 @@ export function GameScreen({ room, game, me, client }: Props) {
           onClose={() => setDeed(null)}
         />
       )}
+      {manage && <ManageCities game={game} me={me} busy={busy} act={act} error={error} onClose={() => setManage(false)} />}
     </div>
   );
 }
 
-function TurnActions({ game, me, busy, act, positionName }: { game: GameView; me: string; busy: boolean; act: (a: GameAction) => Promise<void>; positionName: string }) {
-  const p = game.players.find((x) => x.id === me);
-  if (!p) return null;
-  const here = spaceAt(p.position);
+function TimerBar({ seconds, total }: { seconds: number | null; total: number }) {
+  if (!total) return <p className="mt-3 text-xs text-white/60">No turn timer</p>;
+  const left = seconds ?? total;
+  const pct = Math.max(0, Math.min(100, (left / total) * 100));
+  return (
+    <div className="mt-3">
+      <div className="h-1.5 overflow-hidden rounded-full bg-white/15">
+        <div className="h-full rounded-full bg-[#FFC60A] transition-[width] duration-300" style={{ width: `${pct}%` }} />
+      </div>
+      <p className="num mt-1.5 text-xs text-white/60">
+        {left} sec left · {total} sec turn timer
+      </p>
+    </div>
+  );
+}
 
-  if (game.phase === 'roll') {
-    return (
-      <div className="mt-3 space-y-2">
-        {p.inPause && (
-          <p className="text-sm">
-            You are in PAUSE. Roll doubles to get out, pay {rs(PAUSE_FINE)}, or use a pass. ({3 - p.pauseTurns} tries left)
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" disabled={busy} onClick={() => void act({ type: 'roll' })}>
-            {game.doubles > 0 ? 'Roll again' : 'Roll dice'}
+function TurnActions({ game, me, busy, act }: { game: GameView; me: GamePlayer; busy: boolean; act: (a: GameAction) => Promise<void> }) {
+  const here = spaceAt(me.position);
+  const darkQuiet = 'border-white/20 bg-transparent text-white hover:border-white/50';
+  const buyable = game.phase === 'buy' && isOwnable(here) ? here : null;
+
+  return (
+    <div className="mt-4 space-y-2">
+      {game.phase === 'roll' && me.inPause && (
+        <>
+          <p className="text-sm text-white/80">You are in PAUSE. Roll doubles to get out, pay {rs(PAUSE_FINE)}, or use a pass. {3 - me.pauseTurns} tries left.</p>
+          <Button className={`w-full ${darkQuiet}`} disabled={busy || me.cash < PAUSE_FINE} onClick={() => void act({ type: 'pay_fine' })}>
+            Pay {rs(PAUSE_FINE)}
           </Button>
-          {p.inPause && (
-            <Button disabled={busy || p.cash < PAUSE_FINE} onClick={() => void act({ type: 'pay_fine' })}>
-              Pay {rs(PAUSE_FINE)}
-            </Button>
-          )}
-          {p.inPause && p.pausePasses.length > 0 && (
-            <Button disabled={busy} onClick={() => void act({ type: 'use_pass' })}>
+          {me.pausePasses.length > 0 && (
+            <Button className={`w-full ${darkQuiet}`} disabled={busy} onClick={() => void act({ type: 'use_pass' })}>
               Use pass
             </Button>
           )}
-        </div>
-      </div>
-    );
-  }
-  if (game.phase === 'buy' && isOwnable(here)) {
-    return (
-      <div className="mt-3 space-y-2">
-        <p className="text-sm">
-          {positionName} is for sale for <span className="num font-semibold">{rs(here.price)}</span>.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" disabled={busy || p.cash < here.price} onClick={() => void act({ type: 'buy' })}>
-            Buy for {rs(here.price)}
-          </Button>
-          <Button disabled={busy} onClick={() => void act({ type: 'decline' })}>
-            Don't buy
-          </Button>
-        </div>
-        {p.cash < here.price && <p className="text-xs text-ink-soft">Not enough cash. Mortgage or sell below, or don't buy.</p>}
-      </div>
-    );
-  }
-  if (game.phase === 'debt' && game.debt) {
-    const short = game.debt.amount - p.cash;
-    return (
-      <div className="mt-3 space-y-2">
-        <p className="text-sm">
-          You owe <span className="num font-semibold">{rs(game.debt.amount)}</span> ({game.debt.reason}). Raise{' '}
-          <span className="num font-semibold">{rs(short)}</span> more by selling buildings or mortgaging below. It is paid as soon as you have it.
-        </p>
-        <Button disabled={busy} onClick={() => void act({ type: 'bankrupt' })} className="border-danger/40 text-danger">
-          Go bankrupt
+        </>
+      )}
+      {game.phase === 'roll' && (
+        <Button variant="primary" className="w-full" disabled={busy} onClick={() => void act({ type: 'roll' })}>
+          {game.doubles > 0 ? 'Roll again' : 'Roll the dice'}
         </Button>
-      </div>
-    );
-  }
-  if (game.phase === 'end') {
-    return (
-      <div className="mt-3 space-y-2">
-        <p className="text-sm text-ink-soft">Build or mortgage below if you like, then end your turn.</p>
-        <Button variant="primary" disabled={busy} onClick={() => void act({ type: 'end_turn' })}>
-          End turn
-        </Button>
-      </div>
-    );
-  }
-  return null;
+      )}
+      {game.phase === 'debt' && game.debt && (
+        <>
+          <p className="text-sm text-white/80">
+            You owe <span className="num font-semibold text-white">{rs(game.debt.amount)}</span> ({game.debt.reason}). Raise{' '}
+            <span className="num font-semibold text-white">{rs(game.debt.amount - me.cash)}</span> more with Build (sell) or Mortgage. It is paid as soon as you have it.
+          </p>
+          <Button className="w-full border-[#FF9B9E]/40 bg-transparent text-[#FF9B9E]" disabled={busy} onClick={() => void act({ type: 'bankrupt' })}>
+            Go bankrupt
+          </Button>
+        </>
+      )}
+      {game.phase !== 'roll' && game.phase !== 'debt' && (
+        <>
+          <Button variant="primary" className="w-full" disabled={busy || !buyable || me.cash < (buyable?.price ?? Infinity)} onClick={() => void act({ type: 'buy' })}>
+            {buyable ? `Buy ${buyable.name} · ${rs(buyable.price)}` : 'Buy city'}
+          </Button>
+          {buyable && (
+            <Button className={`w-full ${darkQuiet}`} disabled={busy} onClick={() => void act({ type: 'decline' })}>
+              Don't buy
+            </Button>
+          )}
+          <Button className={`w-full ${darkQuiet}`} disabled={busy || game.phase !== 'end'} onClick={() => void act({ type: 'end_turn' })}>
+            End turn
+          </Button>
+        </>
+      )}
+    </div>
+  );
 }
 
-function MyProperties({ game, me, busy, act, onOpen }: { game: GameView; me: string; busy: boolean; act: (a: GameAction) => Promise<void>; onOpen: (i: number) => void }) {
-  const mine = OWNABLE_INDEXES.filter((i) => game.properties[i]?.owner === me);
-  const myTurn = game.current === me;
+function SpaceCard({ game, index, ownerName, onDeed }: { game: GameView; index: number; ownerName: (id: string) => string; onDeed: () => void }) {
+  const space = spaceAt(index);
+  const st = game.properties[index];
+  let kind = 'SPACE';
+  let accent = '#DDE1E8';
+  if (space.kind === 'city') {
+    kind = `CITY · ${GROUPS[space.group].name.toUpperCase()}`;
+    accent = GROUPS[space.group].color;
+  } else if (space.kind === 'metro') kind = 'METRO LINE';
+  else if (space.kind === 'utility') kind = 'UTILITY';
+  else if (space.kind === 'tax') kind = 'TAX';
+  else if (space.kind === 'luck' || space.kind === 'fund') kind = 'CARD';
+  else kind = 'CORNER';
+
+  const rows: [string, string][] = [];
+  if (isOwnable(space)) {
+    rows.push(['Price', rs(space.price)]);
+    if (space.kind === 'utility') rows.push(['Rent', st?.owner ? `${rentFor(game, index, 1)} × dice` : '4 × or 10 × dice']);
+    else if (st?.owner) rows.push(['Rent', rs(rentFor(game, index, 0))]);
+    else rows.push(['Rent', space.kind === 'city' ? rs(space.rent[0]) : rs(250)]);
+    if (space.kind === 'city' && st && st.houses > 0) rows.push(['Buildings', st.houses === 5 ? 'Hotel' : `${st.houses} house${st.houses > 1 ? 's' : ''}`]);
+    rows.push(['Status', st?.owner ? `${ownerName(st.owner)}${st.mortgaged ? ' · mortgaged' : ''}` : 'Available']);
+  } else if (space.kind === 'tax') rows.push(['Pay', rs(space.amount)]);
+
   return (
-    <section aria-labelledby="mine-h">
-      <h2 id="mine-h" className="mb-2 text-sm font-semibold">Your properties</h2>
+    <section aria-label="Space" className="overflow-hidden rounded-2xl border border-line bg-surface">
+      <div className="h-1.5" style={{ background: accent }} />
+      <div className="p-4">
+        <p className="text-[11px] font-semibold tracking-wider text-ink-soft">{kind}</p>
+        <h2 className="font-display text-xl font-bold">{space.name}</h2>
+        {rows.length > 0 && (
+          <dl className="mt-2 divide-y divide-line text-sm">
+            {rows.map(([k, v]) => (
+              <div key={k} className="flex justify-between py-1.5">
+                <dt className="text-ink-soft">{k}</dt>
+                <dd className={`num font-semibold ${v === 'Available' ? 'text-[#14866D]' : ''}`}>{v}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <button type="button" onClick={onDeed} className="mt-2 text-xs font-semibold text-violet hover:underline">
+          {isOwnable(space) ? 'View title deed' : 'About this space'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function MyCities({ game, me, title, onPick }: { game: GameView; me: string; title: string; onPick: (i: number) => void }) {
+  const mine = OWNABLE_INDEXES.filter((i) => game.properties[i]?.owner === me);
+  return (
+    <section aria-label={title} className="rounded-xl border border-line bg-surface p-3">
+      <h2 className="text-[11px] font-semibold tracking-wider text-ink-soft">{title.toUpperCase()}</h2>
       {mine.length === 0 ? (
-        <p className="text-sm text-ink-soft">None yet. Land on a city, Metro line or utility to buy it.</p>
+        <p className="mt-2 text-xs text-ink-soft">None yet. Land on a city, Metro line or utility to buy it.</p>
       ) : (
-        <ul className="space-y-1">
+        <ul className="mt-2 space-y-1">
           {mine.map((i) => {
             const space = spaceAt(i);
             const st = game.properties[i];
-            if (!st || !isOwnable(space)) return null;
             const color = space.kind === 'city' ? GROUPS[space.group].color : '#9AA1AD';
-            const small = 'h-7 px-2 text-xs';
             return (
-              <li key={i} className="flex items-center gap-2 rounded-lg border border-line px-2 py-1.5">
-                <span aria-hidden className="h-6 w-1.5 shrink-0 rounded-full" style={{ background: color }} />
-                <button type="button" onClick={() => onOpen(i)} className="min-w-0 flex-1 truncate text-left text-sm font-medium hover:underline">
-                  {space.name}
-                  {st.houses === 5 ? ' · hotel' : st.houses > 0 ? ` · ${st.houses}h` : ''}
-                  {st.mortgaged && <span className="ml-1 text-xs font-normal text-ink-soft">(mortgaged)</span>}
+              <li key={i}>
+                <button type="button" onClick={() => onPick(i)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-sm hover:bg-paper">
+                  <span aria-hidden className="size-2.5 rounded-sm" style={{ background: color }} />
+                  <span className="flex-1 truncate">{space.name}</span>
+                  <span className="text-xs text-ink-soft">{st?.mortgaged ? 'mortgaged' : st?.houses === 5 ? 'hotel' : st && st.houses > 0 ? `${st.houses}h` : ''}</span>
                 </button>
-                {myTurn && (
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ManageCities({ game, me, busy, act, error, onClose }: { game: GameView; me: string; busy: boolean; act: (a: GameAction) => Promise<void>; error: string | null; onClose: () => void }) {
+  const mine = OWNABLE_INDEXES.filter((i) => game.properties[i]?.owner === me);
+  const small = 'h-8 px-3 text-xs';
+  return (
+    <div role="dialog" aria-modal="true" aria-labelledby="manage-h" className="fixed inset-0 z-30 flex items-center justify-center bg-ink/40 p-4" onClick={onClose}>
+      <div className="max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-surface p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <h2 id="manage-h" className="font-display text-xl font-bold">
+          Your cities
+        </h2>
+        <p className="mt-1 text-sm text-ink-soft">Build on a full colour group, sell buildings back at half price, or mortgage for cash.</p>
+        {mine.length === 0 ? (
+          <p className="mt-4 text-sm text-ink-soft">You don't own anything yet.</p>
+        ) : (
+          <ul className="mt-4 space-y-2">
+            {mine.map((i) => {
+              const space = spaceAt(i);
+              const st = game.properties[i];
+              if (!st || !isOwnable(space)) return null;
+              const color = space.kind === 'city' ? GROUPS[space.group].color : '#9AA1AD';
+              return (
+                <li key={i} className="flex items-center gap-3 rounded-xl border border-line px-3 py-2">
+                  <span aria-hidden className="h-7 w-1.5 rounded-full" style={{ background: color }} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold">{space.name}</p>
+                    <p className="text-xs text-ink-soft">
+                      {st.mortgaged ? 'Mortgaged' : st.houses === 5 ? 'Hotel' : st.houses > 0 ? `${st.houses} house${st.houses > 1 ? 's' : ''}` : 'No buildings'}
+                    </p>
+                  </div>
                   <div className="flex shrink-0 gap-1">
                     {space.kind === 'city' && !st.mortgaged && st.houses < 5 && (
-                      <Button className={small} disabled={busy} onClick={() => void act({ type: 'build', space: i })} title={`Build for ${rs(st.houses === 4 ? space.hotelCost : space.houseCost)}`}>
+                      <Button className={small} disabled={busy} onClick={() => void act({ type: 'build', space: i })} title={`Costs ${rs(st.houses === 4 ? space.hotelCost : space.houseCost)}`}>
                         Build
                       </Button>
                     )}
@@ -275,25 +454,34 @@ function MyProperties({ game, me, busy, act, onOpen }: { game: GameView; me: str
                         Sell
                       </Button>
                     )}
-                    {st.mortgaged ? (
-                      <Button className={small} disabled={busy} onClick={() => void act({ type: 'unmortgage', space: i })} title={`Costs ${rs(Math.round(space.mortgage * 1.1))}`}>
-                        Unmortgage
-                      </Button>
-                    ) : (
-                      st.houses === 0 && (
-                        <Button className={small} disabled={busy} onClick={() => void act({ type: 'mortgage', space: i })} title={`Get ${rs(space.mortgage)}`}>
-                          Mortgage
+                    {game.rules.mortgagesAllowed &&
+                      (st.mortgaged ? (
+                        <Button className={small} disabled={busy} onClick={() => void act({ type: 'unmortgage', space: i })} title={`Costs ${rs(Math.round(space.mortgage * 1.1))}`}>
+                          Unmortgage
                         </Button>
-                      )
-                    )}
+                      ) : (
+                        st.houses === 0 && (
+                          <Button className={small} disabled={busy} onClick={() => void act({ type: 'mortgage', space: i })} title={`Get ${rs(space.mortgage)}`}>
+                            Mortgage
+                          </Button>
+                        )
+                      ))}
                   </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {error && (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {error}
+          </p>
+        )}
+        <Button className="mt-4 w-full" onClick={onClose}>
+          Done
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -304,14 +492,17 @@ function GameLog({ client, name }: { client: GameClient; name: (id: string) => s
     if (el) el.scrollTop = el.scrollHeight;
   }, [client.log]);
   return (
-    <section aria-labelledby="log-h" className="flex min-h-40 flex-1 flex-col">
-      <h2 id="log-h" className="mb-2 text-sm font-semibold">What happened</h2>
-      <ol ref={ref} aria-live="polite" className="max-h-72 flex-1 space-y-1 overflow-y-auto text-sm text-ink-soft">
-        {client.log.length === 0 && <li>The game has started.</li>}
+    <section aria-labelledby="log-h" className="rounded-2xl border border-line bg-surface p-4">
+      <h2 id="log-h" className="text-[11px] font-semibold tracking-wider text-ink-soft">
+        GAME LOG
+      </h2>
+      <ol ref={ref} aria-live="polite" className="mt-2 max-h-56 space-y-1.5 overflow-y-auto text-sm">
+        {client.log.length === 0 && <li className="text-ink-soft">The game has started.</li>}
         {client.log
           .filter((e) => e.event.type !== 'moved')
           .map((e) => (
-            <li key={e.id} className={e.event.type === 'turn' ? 'pt-1 font-medium text-ink' : ''}>
+            <li key={e.id} className={`flex gap-2 ${e.event.type === 'turn' ? 'font-semibold' : 'text-ink-soft'}`}>
+              <span aria-hidden className={`mt-1.5 size-1.5 shrink-0 rounded-full ${e.event.type === 'turn' ? 'bg-violet' : 'bg-line'}`} />
               {describe(e.event, name)}
             </li>
           ))}
@@ -324,9 +515,11 @@ function CardPopup({ cardId, who, onClose }: { cardId: string; who: string; onCl
   const card = cardById(cardId);
   const luck = card.deck === 'luck';
   return (
-    <div role="status" className="absolute inset-x-0 top-14 mx-auto w-[min(380px,calc(100%-24px))] rounded-2xl px-6 py-5 text-center shadow-xl" style={{ background: luck ? '#FF9F1C' : '#14161A', color: luck ? '#14161A' : '#FFFFFF' }}>
-      <p className="text-sm font-semibold opacity-80">{who} drew {DECK_NAMES[card.deck]}</p>
-      <p className="mt-2 text-lg leading-snug font-semibold">{card.text}</p>
+    <div role="status" className="absolute inset-x-0 top-6 mx-auto w-[min(380px,calc(100%-24px))] rounded-2xl px-6 py-5 text-center shadow-xl" style={{ background: luck ? '#FF9F1C' : '#14161A', color: luck ? '#14161A' : '#FFFFFF' }}>
+      <p className="text-sm font-semibold opacity-80">
+        {who} drew {DECK_NAMES[card.deck]}
+      </p>
+      <p className="font-display mt-2 text-lg leading-snug font-bold">{card.text}</p>
       <button type="button" onClick={onClose} className="mt-3 rounded-md px-3 py-1 text-sm font-medium underline underline-offset-4">
         Close
       </button>

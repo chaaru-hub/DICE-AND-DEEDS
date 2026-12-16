@@ -35,6 +35,9 @@ import {
   type GameState,
   type OwnableSpace,
   type PropertyState,
+  DEFAULT_RULES,
+  rentFor,
+  type GameRules,
 } from '@dnd/shared';
 
 /** Returns a number in [0, 1). */
@@ -74,7 +77,12 @@ function shuffle<T>(items: T[], rng: Rng): T[] {
   return out;
 }
 
-export function newGame(players: readonly NewPlayer[], rng: Rng): GameState {
+export interface GameOptions extends Partial<GameRules> {
+  startingCash?: number;
+}
+
+export function newGame(players: readonly NewPlayer[], rng: Rng, options: GameOptions = {}): GameState {
+  const { startingCash = STARTING_CASH, ...rules } = options;
   if (players.length < 2) throw new Error('a game needs at least 2 players');
   const ordered = [...players].sort((a, b) => a.seat - b.seat);
   const properties: Record<number, PropertyState> = {};
@@ -87,7 +95,7 @@ export function newGame(players: readonly NewPlayer[], rng: Rng): GameState {
         id: p.id,
         seat: p.seat,
         pawn: p.pawn,
-        cash: STARTING_CASH,
+        cash: startingCash,
         position: 0,
         inPause: false,
         pauseTurns: 0,
@@ -111,6 +119,7 @@ export function newGame(players: readonly NewPlayer[], rng: Rng): GameState {
     },
     lastCard: null,
     winner: null,
+    rules: { ...DEFAULT_RULES, ...rules },
   };
 }
 
@@ -148,19 +157,7 @@ function ownsWholeGroup(s: GameState, owner: string, city: CitySpace): boolean {
   return groupMembers(city.group).every((m) => s.properties[m.index]?.owner === owner);
 }
 
-export function rentFor(s: GameState, index: number, diceTotal: number): number {
-  const space = spaceAt(index);
-  const st = s.properties[index];
-  if (!isOwnable(space) || !st?.owner || st.mortgaged) return 0;
-  const owner = st.owner;
-  if (space.kind === 'city') {
-    if (st.houses > 0) return space.rent[st.houses] ?? 0;
-    return space.rent[0] * (ownsWholeGroup(s, owner, space) ? 2 : 1);
-  }
-  const sameKind = OWNABLE_INDEXES.filter((i) => spaceAt(i).kind === space.kind && s.properties[i]?.owner === owner).length;
-  if (space.kind === 'metro') return METRO_RENT[sameKind] ?? 0;
-  return (UTILITY_MULTIPLIER[sameKind] ?? 0) * diceTotal;
-}
+export { rentFor };
 
 /** Cash plus what everything owned is worth (mortgaged property at its equity). */
 export function netWorth(s: GameState, playerId: string): number {
@@ -234,8 +231,10 @@ function moveForward(ctx: Ctx, playerId: string, steps: number): void {
   p.position = to;
   ctx.ev.push({ type: 'moved', playerId, from, to, passedStart, direct: false });
   if (passedStart) {
-    p.cash += START_SALARY;
-    ctx.ev.push({ type: 'salary', playerId, amount: START_SALARY });
+    // With the house rule on, landing exactly on START pays double.
+    const amount = to === 0 && ctx.s.rules.doubleSalaryOnStart ? START_SALARY * 2 : START_SALARY;
+    p.cash += amount;
+    ctx.ev.push({ type: 'salary', playerId, amount });
   }
 }
 
@@ -587,7 +586,7 @@ function doBuild(ctx: Ctx, playerId: string, index: number): void {
   if (members.some((m) => m.mortgaged)) refuse('Unmortgage the whole group before building.');
   if (st.houses >= 5) refuse('This city already has a hotel.');
   const lowest = Math.min(...members.map((m) => m.houses));
-  if (st.houses > lowest) refuse('Build evenly: add to the other cities in the group first.');
+  if (s.rules.buildEvenly && st.houses > lowest) refuse('Build evenly: add to the other cities in the group first.');
   const p = player(s, playerId);
   if (st.houses < 4) {
     if (s.housesLeft <= 0) refuse('The bank has no houses left.');
@@ -613,7 +612,7 @@ function doSellBuilding(ctx: Ctx, playerId: string, index: number): void {
   if (st.owner !== playerId) refuse('You do not own this city.');
   if (st.houses === 0) refuse('There is nothing built here.');
   const highest = Math.max(...groupMembers(city.group).map((m) => prop(s, m.index).houses));
-  if (st.houses < highest) refuse('Sell evenly: sell from the other cities in the group first.');
+  if (s.rules.buildEvenly && st.houses < highest) refuse('Sell evenly: sell from the other cities in the group first.');
   const p = player(s, playerId);
   if (st.houses === 5) {
     if (s.housesLeft < 4) refuse('The bank does not have 4 houses to replace the hotel.');
@@ -632,6 +631,7 @@ function doSellBuilding(ctx: Ctx, playerId: string, index: number): void {
 function doMortgage(ctx: Ctx, playerId: string, index: number): void {
   const s = ctx.s;
   requireManagePhase(s, ['roll', 'end', 'buy', 'debt']);
+  if (!s.rules.mortgagesAllowed) refuse('Mortgages are turned off in this room.');
   const space = ownable(index);
   const st = prop(s, index);
   if (st.owner !== playerId) refuse('You do not own this.');
