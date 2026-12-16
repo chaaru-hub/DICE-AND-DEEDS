@@ -136,6 +136,51 @@ describe('GameDb', () => {
     expect(requests[2]?.path).toBe('/rest/v1/room_players');
   });
 
+  it('abandonOrphanedRooms closes sessions and players before marking rooms abandoned', async () => {
+    const { db, requests } = setup([
+      { status: 200, json: [{ id: 'r1' }, { id: 'r2' }] },
+      { status: 204 },
+      { status: 204 },
+      { status: 204 },
+    ]);
+    const result = await db.abandonOrphanedRooms(at);
+
+    expect(result).toEqual({ ok: true, value: { roomIds: ['r1', 'r2'] } });
+    const [find, sessions, players, rooms] = requests;
+    expect(find?.method).toBe('GET');
+    expect(find?.query.get('status')).toBe('in.(waiting,playing)');
+    expect(sessions?.path).toBe('/rest/v1/player_sessions');
+    expect(sessions?.query.get('room_id')).toBe('in.(r1,r2)');
+    expect(sessions?.query.get('disconnected_at')).toBe('is.null');
+    expect(sessions?.body).toEqual({ disconnected_at: at.toISOString() });
+    expect(players?.path).toBe('/rest/v1/room_players');
+    expect(players?.query.get('left_at')).toBe('is.null');
+    expect(rooms?.path).toBe('/rest/v1/rooms');
+    expect(rooms?.query.get('status')).toBe('in.(waiting,playing)');
+    expect(rooms?.body).toEqual({ status: 'abandoned', ended_at: at.toISOString(), end_reason: 'abandoned' });
+  });
+
+  it('abandonOrphanedRooms does nothing more when there is nothing left over', async () => {
+    const { db, requests } = setup([{ status: 200, json: [] }]);
+    expect(await db.abandonOrphanedRooms(at)).toEqual({ ok: true, value: { roomIds: [] } });
+    expect(requests).toHaveLength(1);
+  });
+
+  it('abandonOrphanedRooms finishes the job on retry after failing half way', async () => {
+    const { db, requests } = setup([
+      { status: 200, json: [{ id: 'r1' }] },
+      { status: 204 },
+      { status: 500, json: { message: 'boom' } }, // room_players update fails
+      { status: 200, json: [{ id: 'r1' }] }, // retry: the room is still found
+      { status: 204 },
+      { status: 204 },
+      { status: 204 },
+    ]);
+    const result = await db.abandonOrphanedRooms(at);
+    expect(result).toEqual({ ok: true, value: { roomIds: ['r1'] } });
+    expect(requests.at(-1)?.body).toMatchObject({ status: 'abandoned' });
+  });
+
   it('recordLogin retries once after a server error', async () => {
     const { db, requests, logger } = setup([{ status: 500, json: { message: 'boom' } }, { status: 204 }]);
     const result = await db.recordLogin('u1', at);

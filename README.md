@@ -48,8 +48,17 @@ and each player's play time.
 npm test                               # server and web unit/integration tests
 npm run typecheck
 LIVE_SUPABASE=1 npm test -w @dnd/web   # also check the live project with the anon key
+npm run e2e:live -w @dnd/server        # play real games against the live project, then delete them
 supabase test db                       # pgTAP (or paste the test file into the SQL editor)
 ```
+
+## Restarts
+
+Running games live in the game server's memory. When the server starts, it
+marks any room still waiting or playing in the database as abandoned and closes
+its open sessions, because no running server can finish it. This keeps play
+time from growing forever after a crash or restart. It assumes one game server
+process.
 
 The pgTAP file runs inside one transaction that is rolled back, so it leaves
 nothing behind.

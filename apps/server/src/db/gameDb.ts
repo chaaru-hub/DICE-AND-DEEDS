@@ -55,6 +55,13 @@ export interface GameDb {
   startGame(roomId: string, at: Date): Promise<DbResult<void>>;
   endGame(input: EndGameInput): Promise<DbResult<void>>;
   abandonRoom(roomId: string, at: Date): Promise<DbResult<void>>;
+  /**
+   * Run once at startup. Rooms still waiting or playing in the database were
+   * left behind by a previous run (rooms live in memory), so nobody can play
+   * them: mark them abandoned and close their open sessions, so play time
+   * stops counting. Assumes a single game server.
+   */
+  abandonOrphanedRooms(at: Date): Promise<DbResult<{ roomIds: string[] }>>;
 }
 
 interface PostgrestLikeError {
@@ -64,6 +71,8 @@ interface PostgrestLikeError {
 
 const UNIQUE_VIOLATION = '23505';
 const MAX_CODE_ATTEMPTS = 8;
+/** Keeps `in (...)` filters well inside URL length limits. */
+const ID_CHUNK = 100;
 
 function fail(error: PostgrestLikeError): never {
   throw new DbOperationError(error.message, error.code);
@@ -239,6 +248,39 @@ export function createGameDb(client: ServiceClient, options: GameDbOptions): Gam
         if (error) fail(error);
         await closeOpenSessions(roomId, at);
         await setLeft(roomId, at);
+      }),
+
+    abandonOrphanedRooms: (at) =>
+      run('abandonOrphanedRooms', async () => {
+        const { data, error } = await client.from('rooms').select('id').in('status', ['waiting', 'playing']);
+        if (error) fail(error);
+        const roomIds = data.map((r) => r.id);
+        const stamp = at.toISOString();
+
+        for (let i = 0; i < roomIds.length; i += ID_CHUNK) {
+          const ids = roomIds.slice(i, i + ID_CHUNK);
+          // Sessions and players first, the room status last: if this fails
+          // half way, the retry still finds the room and finishes the job.
+          const sessions = await client
+            .from('player_sessions')
+            .update({ disconnected_at: stamp })
+            .in('room_id', ids)
+            .is('disconnected_at', null);
+          if (sessions.error) fail(sessions.error);
+          const players = await client
+            .from('room_players')
+            .update({ left_at: stamp })
+            .in('room_id', ids)
+            .is('left_at', null);
+          if (players.error) fail(players.error);
+          const rooms = await client
+            .from('rooms')
+            .update({ status: 'abandoned', ended_at: stamp, end_reason: 'abandoned' })
+            .in('id', ids)
+            .in('status', ['waiting', 'playing']);
+          if (rooms.error) fail(rooms.error);
+        }
+        return { roomIds };
       }),
   };
 }

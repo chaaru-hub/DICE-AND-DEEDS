@@ -37,6 +37,20 @@ const stop = (signal: string) => {
 process.on('SIGINT', () => stop('SIGINT'));
 process.on('SIGTERM', () => stop('SIGTERM'));
 
+// Rooms live in memory, so any room still open in the database belongs to an
+// earlier run of this server and can never finish. Close it before accepting
+// players, so its play time stops counting.
+const orphans = await db.abandonOrphanedRooms(new Date());
+if (orphans.ok) {
+  if (orphans.value.roomIds.length > 0) {
+    logger.info(`closed ${orphans.value.roomIds.length} room(s) left open by an earlier run`, {
+      roomIds: orphans.value.roomIds,
+    });
+  }
+} else {
+  logger.error('could not close rooms left open by an earlier run; starting anyway');
+}
+
 server.httpServer.listen(config.port, () => {
   logger.info(`Dice and Deeds server listening on :${config.port}`);
 });

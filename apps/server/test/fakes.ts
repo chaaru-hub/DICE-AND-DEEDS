@@ -58,6 +58,9 @@ export class FakeGameDb implements GameDb {
   abandonRoom(roomId: string, at: Date) {
     return this.result('abandonRoom', [roomId, at], undefined);
   }
+  abandonOrphanedRooms(at: Date) {
+    return this.result('abandonOrphanedRooms', [at], { roomIds: [] as string[] });
+  }
 }
 
 export interface LogEntry {
