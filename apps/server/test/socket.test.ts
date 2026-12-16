@@ -1,0 +1,136 @@
+import type { AddressInfo } from 'node:net';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { io as connectClient, type Socket } from 'socket.io-client';
+import type { Ack, ClientToServerEvents, GameOverView, RoomView, ServerToClientEvents } from '@dnd/shared';
+import { createGameServer, type GameServerHandle } from '../src/app';
+import { FakeGameDb, recordingLogger } from './fakes';
+
+type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
+
+const tokens: Record<string, string> = { 'token-alice': 'alice', 'token-bob': 'bob' };
+
+let server: GameServerHandle;
+let db: FakeGameDb;
+let baseUrl: string;
+const clients: ClientSocket[] = [];
+
+beforeEach(async () => {
+  db = new FakeGameDb();
+  server = createGameServer({
+    db,
+    verifyToken: (token) => Promise.resolve(tokens[token] ?? null),
+    clientOrigin: 'http://localhost:5173',
+    logger: recordingLogger(),
+    roomOptions: { newCode: () => 'ROOMAB' },
+  });
+  await new Promise<void>((resolve) => server.httpServer.listen(0, resolve));
+  baseUrl = `http://localhost:${(server.httpServer.address() as AddressInfo).port}`;
+});
+
+afterEach(async () => {
+  for (const c of clients.splice(0)) c.disconnect();
+  await server.close();
+});
+
+function connect(token: string): Promise<ClientSocket> {
+  const socket: ClientSocket = connectClient(baseUrl, {
+    auth: { token },
+    transports: ['websocket'],
+    reconnection: false,
+    forceNew: true,
+  });
+  clients.push(socket);
+  return new Promise((resolve, reject) => {
+    socket.once('connect', () => resolve(socket));
+    socket.once('connect_error', reject);
+  });
+}
+
+function next<E extends keyof ServerToClientEvents>(
+  socket: ClientSocket,
+  event: E,
+  match: (payload: Parameters<ServerToClientEvents[E]>[0]) => boolean = () => true,
+): Promise<Parameters<ServerToClientEvents[E]>[0]> {
+  return new Promise((resolve) => {
+    const handler = (payload: Parameters<ServerToClientEvents[E]>[0]) => {
+      if (!match(payload)) return;
+      socket.off(event, handler as never);
+      resolve(payload);
+    };
+    socket.on(event, handler as never);
+  });
+}
+
+const until = async (check: () => boolean) => {
+  for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
+  expect(check()).toBe(true);
+};
+
+describe('socket server', () => {
+  it('rejects a connection without a valid token', async () => {
+    await expect(connect('wrong')).rejects.toThrow('unauthorized');
+  });
+
+  it('runs create → join → start → disconnect → reconnect → game over', async () => {
+    const alice = await connect('token-alice');
+    const bob = await connect('token-bob');
+
+    const created: Ack<RoomView> = await alice.emitWithAck('room:create', { maxPlayers: 4 });
+    expect(created.ok && created.data.code).toBe('ROOMAB');
+
+    const aliceSeesBob = next(alice, 'room:state', (r) => r.players.length === 2);
+    const joined = await bob.emitWithAck('room:join', { code: 'roomab' });
+    expect(joined.ok).toBe(true);
+    await aliceSeesBob;
+
+    expect((await bob.emitWithAck('game:start')).ok).toBe(false);
+    const started = await alice.emitWithAck('game:start');
+    expect(started.ok && started.data.status).toBe('playing');
+
+    // Bob drops and comes back.
+    const aliceSeesBobOffline = next(alice, 'room:state', (r) => r.players.some((p) => p.playerId === 'bob' && !p.connected));
+    bob.disconnect();
+    await aliceSeesBobOffline;
+    const bobAgain = await connect('token-bob');
+    const back = await next(alice, 'room:state', (r) => r.players.every((p) => p.connected));
+    expect(back.status).toBe('playing');
+
+    const overForAlice = next(alice, 'game:over');
+    const overForBob = next(bobAgain, 'game:over');
+    expect((await bobAgain.emitWithAck('game:resign')).ok).toBe(true);
+    const [result]: GameOverView[] = await Promise.all([overForAlice, overForBob]);
+    expect(result).toMatchObject({ code: 'ROOMAB', winnerId: 'alice', reason: 'last_player_standing' });
+
+    await server.queue.drain();
+    await until(() => db.methods().includes('endGame'));
+    const bobSessions = db.calls.filter((c) => c.args[1] === 'bob').map((c) => c.method);
+    expect(bobSessions).toEqual(['addPlayer', 'openSession', 'closeSession', 'openSession']);
+    expect(db.methods()).toEqual(expect.arrayContaining(['createRoom', 'startGame', 'endGame']));
+  });
+
+  it('survives garbage payloads and missing acks', async () => {
+    const alice = await connect('token-alice');
+    const raw = alice as unknown as { emit: (event: string, ...args: unknown[]) => void };
+    raw.emit('room:join', 'not-an-object');
+    raw.emit('room:create', null);
+    const res: Ack<RoomView> = await alice.emitWithAck('room:join', { code: 'NOROOM' });
+    expect(res).toEqual({ ok: false, error: 'Room not found.' });
+  });
+});
+
+describe('POST /api/login', () => {
+  it('records the login for a valid token', async () => {
+    const res = await fetch(`${baseUrl}/api/login`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer token-alice' },
+    });
+    expect(res.status).toBe(204);
+    expect(db.callsTo('recordLogin')[0]?.args[0]).toBe('alice');
+  });
+
+  it('refuses a request without a valid token', async () => {
+    const res = await fetch(`${baseUrl}/api/login`, { method: 'POST' });
+    expect(res.status).toBe(401);
+    expect(db.callsTo('recordLogin')).toHaveLength(0);
+  });
+});

@@ -1,0 +1,87 @@
+export type { Database, Json, Tables, TablesInsert, TablesUpdate } from './database.types';
+export type {
+  AppDatabase,
+  AdminProfileRow,
+  RoomSummaryRow,
+  PlayerRoomPlaytimeRow,
+  PlayerStatsRow,
+} from './db';
+
+// ---------------------------------------------------------------------------
+// Domain values (mirror the CHECK constraints in the migration)
+// ---------------------------------------------------------------------------
+
+export const ROOM_STATUSES = ['waiting', 'playing', 'finished', 'abandoned'] as const;
+export type RoomStatus = (typeof ROOM_STATUSES)[number];
+
+export const END_REASONS = ['last_player_standing', 'time_limit', 'abandoned'] as const;
+export type EndReason = (typeof END_REASONS)[number];
+
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 8;
+export const ROOM_CODE_PATTERN = /^[A-Z]{6}$/;
+
+/** One element of the p_results array passed to end_game(). */
+export interface PlayerResult {
+  player_id: string;
+  final_cash: number;
+  final_net_worth: number;
+  placement: number;
+  is_winner: boolean;
+  is_bankrupt: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Socket.io contract between apps/server and apps/web
+// ---------------------------------------------------------------------------
+
+export type Ack<T> = { ok: true; data: T } | { ok: false; error: string };
+
+export interface RoomPlayerView {
+  playerId: string;
+  seat: number;
+  pawn: string | null;
+  connected: boolean;
+  bankrupt: boolean;
+}
+
+export interface RoomView {
+  roomId: string;
+  code: string;
+  status: RoomStatus;
+  hostId: string;
+  maxPlayers: number;
+  startedAt: string | null;
+  players: RoomPlayerView[];
+}
+
+export interface GameOverView {
+  code: string;
+  winnerId: string | null;
+  reason: EndReason;
+  results: PlayerResult[];
+}
+
+export interface CreateRoomPayload {
+  maxPlayers?: number;
+  pawn?: string;
+}
+
+export interface JoinRoomPayload {
+  code: string;
+  pawn?: string;
+}
+
+export interface ClientToServerEvents {
+  'room:create': (payload: CreateRoomPayload, ack: (res: Ack<RoomView>) => void) => void;
+  'room:join': (payload: JoinRoomPayload, ack: (res: Ack<RoomView>) => void) => void;
+  'room:leave': (ack: (res: Ack<null>) => void) => void;
+  'game:start': (ack: (res: Ack<RoomView>) => void) => void;
+  /** The player gives up (goes bankrupt voluntarily). */
+  'game:resign': (ack: (res: Ack<null>) => void) => void;
+}
+
+export interface ServerToClientEvents {
+  'room:state': (room: RoomView) => void;
+  'game:over': (result: GameOverView) => void;
+}
