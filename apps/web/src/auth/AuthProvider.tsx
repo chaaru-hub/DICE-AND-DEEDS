@@ -15,15 +15,31 @@ interface AuthContextValue extends AuthState {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 /** Tells the game server a sign-in happened, so it records last_login_at. */
-export async function recordLogin(accessToken: string): Promise<void> {
+export async function recordLogin(accessToken: string): Promise<boolean> {
   try {
-    await fetch(`${gameServerUrl}/api/login`, {
+    const res = await fetch(`${gameServerUrl}/api/login`, {
       method: 'POST',
       headers: { authorization: `Bearer ${accessToken}` },
     });
+    return res.ok;
   } catch {
     // The game server being down must not block signing in.
+    return false;
   }
+}
+
+const RECORDED_KEY = 'dnd:recorded-login';
+
+/**
+ * Records each real sign-in once, however it happened (password, email
+ * confirmation link, ...). Supabase changes last_sign_in_at only on a new
+ * sign-in, not on token refresh, so it identifies the sign-in. If the game
+ * server was down, it is retried on the next page load.
+ */
+async function recordNewSignIn(session: Session): Promise<void> {
+  const key = `${session.user.id}:${session.user.last_sign_in_at ?? ''}`;
+  if (localStorage.getItem(RECORDED_KEY) === key) return;
+  if (await recordLogin(session.access_token)) localStorage.setItem(RECORDED_KEY, key);
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -37,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (active) setState({ status: 'signed-out', session: null, username: null });
         return;
       }
+      void recordNewSignIn(session);
       const { data } = await supabase
         .from('profiles')
         .select('id, username')

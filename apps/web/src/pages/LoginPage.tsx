@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { Button, inputClass, Notice } from '../admin/ui';
-import { recordLogin, useAuth } from '../auth/AuthProvider';
+import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../lib/supabase';
 
 type Mode = 'sign-in' | 'sign-up';
@@ -45,9 +45,9 @@ export function LoginPage() {
     setInfo(null);
     try {
       if (mode === 'sign-in') {
-        const { data, error: err } = await supabase.auth.signInWithPassword({ email, password });
+        // The login is recorded by AuthProvider once the session arrives.
+        const { error: err } = await supabase.auth.signInWithPassword({ email, password });
         if (err) throw err;
-        await recordLogin(data.session.access_token);
       } else {
         const { data, error: err } = await supabase.auth.signUp({
           email,
@@ -59,8 +59,8 @@ export function LoginPage() {
           },
         });
         if (err) throw err;
-        if (data.session) await recordLogin(data.session.access_token);
-        else setInfo('Check your email to confirm your account, then sign in.');
+        // No session means Supabase wants the email confirmed first.
+        if (!data.session) setInfo('Check your email to confirm your account, then sign in.');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
