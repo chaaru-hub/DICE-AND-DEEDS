@@ -1,0 +1,57 @@
+# Dice and Deeds
+
+Multiplayer board game. Node, Express, Socket.io and TypeScript on the server;
+React, Vite, Tailwind and TypeScript on the web; Supabase for accounts and
+game records.
+
+```
+apps/server        game server: rooms, sessions, results -> Supabase (service role)
+apps/web           web app: sign in, /admin report (anon key + Row Level Security)
+packages/shared    generated Supabase types, domain values, Socket.io contract
+supabase/
+  migrations/      schema, RLS, end_game(), report views
+  seed.sql         5 demo players, 4 rooms (safe to re-run)
+  seed_cleanup.sql removes only the demo data
+  tests/database/  pgTAP tests
+  queries/         report queries for the SQL editor
+```
+
+## Set up
+
+```sh
+npm install
+cp apps/server/.env.example apps/server/.env      # add SUPABASE_SERVICE_ROLE_KEY
+cp apps/web/.env.example apps/web/.env.local      # add the publishable (anon) key
+npm run dev:server
+npm run dev:web                                   # http://localhost:5173
+```
+
+The service role key goes **only** in `apps/server/.env`. It bypasses Row Level
+Security and must never be in the web app or any `VITE_` variable.
+
+### Supabase Auth settings
+
+In the dashboard, under Authentication > URL Configuration, set the Site URL
+to where the web app runs (e.g. `http://localhost:5173`) and add
+`http://localhost:5173/login` to the redirect URLs, so the confirmation email
+link comes back to the app.
+
+### Becoming an admin
+
+Sign up in the web app, confirm your email, then in the SQL editor:
+
+```sql
+update public.profiles set is_admin = true where username = 'YOUR_USERNAME';
+```
+
+## Tests
+
+```sh
+npm test                               # server and web unit/integration tests
+npm run typecheck
+LIVE_SUPABASE=1 npm test -w @dnd/web   # also check the live project with the anon key
+supabase test db                       # pgTAP (or paste the test file into the SQL editor)
+```
+
+The pgTAP file runs inside one transaction that is rolled back, so it leaves
+nothing behind.

@@ -20,6 +20,24 @@ export function LoginPage() {
 
   if (auth.status === 'signed-in') return <Navigate to={next} replace />;
 
+  const unconfirmed = error !== null && /email not confirmed/i.test(error);
+
+  const resend = async () => {
+    setBusy(true);
+    const { error: err } = await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: { emailRedirectTo: `${window.location.origin}/login` },
+    });
+    setBusy(false);
+    if (err) {
+      setError(err.message);
+    } else {
+      setError(null);
+      setInfo(`We sent a new confirmation link to ${email}. Open it, then sign in here.`);
+    }
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -34,7 +52,11 @@ export function LoginPage() {
         const { data, error: err } = await supabase.auth.signUp({
           email,
           password,
-          options: { data: { username: username.trim() } },
+          options: {
+            data: { username: username.trim() },
+            // The confirmation link brings the player back here.
+            emailRedirectTo: `${window.location.origin}/login`,
+          },
         });
         if (err) throw err;
         if (data.session) await recordLogin(data.session.access_token);
@@ -92,9 +114,22 @@ export function LoginPage() {
             autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
           />
         </div>
-        {error && (
+        {error && !unconfirmed && (
           <Notice tone="danger" title={mode === 'sign-in' ? 'Could not sign in' : 'Could not create the account'}>
             {error}
+          </Notice>
+        )}
+        {unconfirmed && (
+          <Notice tone="danger" title="Confirm your email first">
+            <p>Open the confirmation link we emailed to {email}, then sign in again.</p>
+            <button
+              type="button"
+              onClick={() => void resend()}
+              disabled={busy}
+              className="mt-2 font-medium text-felt underline underline-offset-4 disabled:opacity-50"
+            >
+              Resend confirmation email
+            </button>
           </Notice>
         )}
         {info && <Notice title={info} />}
