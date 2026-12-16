@@ -5,6 +5,7 @@ import { Brand, Button, ColorBar, Pill } from '../components/ui';
 import { usePawnPictures } from '../game/Pictures';
 import { PAWN_COLORS } from '../game/scene/snapshots';
 import { DiceRoller } from './DiceRoller';
+import { FloatingPieces } from './FloatingPieces';
 
 const JOIN_KEY = 'dnd:join-code';
 
@@ -26,16 +27,6 @@ function Section({ id, title, children, className = '' }: { id: string; title: R
       </h2>
       <div className="mt-8">{children}</div>
     </section>
-  );
-}
-
-/** A small card shape floating near the hero, like the decks on the board. */
-function FloatingCard({ bg, fg, title, className }: { bg: string; fg: string; title: string; className: string }) {
-  return (
-    <div aria-hidden className={`absolute hidden h-24 w-16 flex-col justify-between rounded-lg p-2 shadow-lg lg:flex ${className}`} style={{ background: bg, color: fg }}>
-      <span className="text-[9px] font-bold">{title}</span>
-      <span className="text-[7px] opacity-80">Draw and follow</span>
-    </div>
   );
 }
 
@@ -66,8 +57,10 @@ export function Landing() {
 
   return (
     <div className="overflow-x-hidden bg-paper">
+      <div className="relative">
+      <FloatingPieces />
       {/* Nav */}
-      <header className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-8">
+      <header className="relative z-10 mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-8">
         <Brand />
         <nav aria-label="Main" className="flex items-center gap-5 text-sm">
           <a href="#how" className="hidden hover:underline sm:inline">
@@ -89,7 +82,7 @@ export function Landing() {
       </header>
 
       {/* Hero */}
-      <section className="relative mx-auto grid max-w-6xl items-center gap-10 px-4 pt-8 pb-16 sm:px-8 lg:grid-cols-[1fr_440px]">
+      <section className="relative z-10 mx-auto grid max-w-6xl items-center gap-10 px-4 pt-16 pb-32 sm:px-8 lg:grid-cols-[1fr_440px]">
         <div>
           <Pill>2 TO 8 PLAYERS · ONLINE · 3D BOARD</Pill>
           <h1 className="font-display mt-5 text-6xl leading-[0.95] font-bold sm:text-7xl">
@@ -105,14 +98,9 @@ export function Landing() {
             <Button onClick={() => document.getElementById('cta-code')?.focus()}>Join with a code</Button>
           </div>
         </div>
-        <div className="relative">
-          <FloatingCard bg="#FF9F1C" fg="#14161A" title="Lucky Draw" className="-top-10 -left-10 rotate-[-10deg]" />
-          <FloatingCard bg="#14161A" fg="#FFFFFF" title="City Fund" className="top-16 -right-8 rotate-[8deg]" />
-          {pics.Pin && <img aria-hidden src={pics.Pin} alt="" className="absolute -top-16 left-24 hidden size-16 lg:block" />}
-          {pics.Capsule && <img aria-hidden src={pics.Capsule} alt="" className="absolute -bottom-12 -left-4 hidden size-16 lg:block" />}
-          <DiceRoller />
-        </div>
+        <DiceRoller />
       </section>
+      </div>
 
       {/* Numbers */}
       <section aria-label="The game in numbers" className="bg-night text-white">

@@ -271,24 +271,37 @@ const PIPS: Record<number, [number, number][]> = {
   6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]],
 };
 
-function pipMaterial(n: number, bg: string, fg: string): THREE.MeshLambertMaterial {
+function pipTexture(n: number, bg: string, fg: string, size: number): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = c.height = 256;
+  c.width = c.height = size;
   const x = c.getContext('2d');
   if (x) {
+    const k = size / 256;
     x.fillStyle = bg;
-    x.fillRect(0, 0, 256, 256);
-    x.fillStyle = fg;
+    x.fillRect(0, 0, size, size);
     for (const [px, py] of PIPS[n] ?? []) {
+      const cx = (64 + px * 64) * k;
+      const cy = (64 + py * 64) * k;
+      const r = (n === 1 ? 30 : 21) * k;
+      // A soft rim makes each pip read as a small dent in the cube.
+      const g = x.createRadialGradient(cx - r * 0.25, cy - r * 0.25, r * 0.1, cx, cy, r);
+      g.addColorStop(0, fg);
+      g.addColorStop(0.8, fg);
+      g.addColorStop(1, 'rgba(0,0,0,0.35)');
+      x.fillStyle = g;
       x.beginPath();
-      x.arc(60 + px * 68, 60 + py * 68, n === 1 ? 34 : 22, 0, 7);
+      x.arc(cx, cy, r, 0, Math.PI * 2);
       x.fill();
     }
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return new THREE.MeshLambertMaterial({ map: t });
+  t.anisotropy = 8;
+  return t;
+}
+
+function pipMaterial(n: number, bg: string, fg: string): THREE.MeshLambertMaterial {
+  return new THREE.MeshLambertMaterial({ map: pipTexture(n, bg, fg, 256) });
 }
 
 /** Face order +x, -x, +y, -y, +z, -z; opposite faces sum to 7. */
@@ -304,7 +317,17 @@ const NORMALS: Record<number, THREE.Vector3> = {
 const UP = new THREE.Vector3(0, 1, 0);
 
 export function buildDie(bg: string, fg: string): THREE.Mesh {
-  const m = new THREE.Mesh(roundedBox(0.6, 0.6, 0.6, 0.08, 16), FACES.map((n) => pipMaterial(n, bg, fg)));
+  const m = new THREE.Mesh(roundedBox(0.6, 0.6, 0.6, 0.11, 20), FACES.map((n) => pipMaterial(n, bg, fg)));
+  m.castShadow = true;
+  return m;
+}
+
+/** A large, glossy die with well-rounded edges, for close-up shots. */
+export function buildSmoothDie(bg: string, fg: string): THREE.Mesh {
+  const m = new THREE.Mesh(
+    roundedBox(1, 1, 1, 0.2, 40),
+    FACES.map((n) => new THREE.MeshStandardMaterial({ map: pipTexture(n, bg, fg, 512), roughness: 0.28, metalness: 0 })),
+  );
   m.castShadow = true;
   return m;
 }
