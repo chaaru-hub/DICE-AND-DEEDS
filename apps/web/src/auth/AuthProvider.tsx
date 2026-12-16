@@ -1,11 +1,16 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { DEV_PLAYERS } from '@dnd/shared';
+import { getDevPlayer, setDevPlayer } from '../lib/devAuth';
 import { gameServerUrl, supabase } from '../lib/supabase';
 
 export interface AuthState {
   status: 'loading' | 'signed-out' | 'signed-in';
-  session: Session | null;
+  userId: string | null;
   username: string | null;
+  email: string | null;
+  /** Sent to the game server: a Supabase access token, or "dev:<name>" in local testing. */
+  token: string | null;
 }
 
 interface AuthContextValue extends AuthState {
@@ -13,6 +18,7 @@ interface AuthContextValue extends AuthState {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+const signedOut: AuthState = { status: 'signed-out', userId: null, username: null, email: null, token: null };
 
 /** Tells the game server a sign-in happened, so it records last_login_at. */
 export async function recordLogin(accessToken: string): Promise<boolean> {
@@ -42,24 +48,40 @@ async function recordNewSignIn(session: Session): Promise<void> {
   if (await recordLogin(session.access_token)) localStorage.setItem(RECORDED_KEY, key);
 }
 
+function devState(name: string): AuthState {
+  return { status: 'signed-in', userId: DEV_PLAYERS[name] ?? null, username: name, email: null, token: `dev:${name}` };
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AuthState>({ status: 'loading', session: null, username: null });
+  const [state, setState] = useState<AuthState>(() => {
+    const dev = getDevPlayer();
+    return dev ? devState(dev) : { ...signedOut, status: 'loading' };
+  });
 
   useEffect(() => {
     let active = true;
 
     const apply = async (session: Session | null) => {
+      const dev = getDevPlayer();
+      if (dev) {
+        if (active) setState(devState(dev));
+        return;
+      }
       if (!session) {
-        if (active) setState({ status: 'signed-out', session: null, username: null });
+        if (active) setState(signedOut);
         return;
       }
       void recordNewSignIn(session);
-      const { data } = await supabase
-        .from('profiles')
-        .select('id, username')
-        .eq('id', session.user.id)
-        .maybeSingle();
-      if (active) setState({ status: 'signed-in', session, username: data?.username ?? null });
+      const { data } = await supabase.from('profiles').select('id, username').eq('id', session.user.id).maybeSingle();
+      if (active) {
+        setState({
+          status: 'signed-in',
+          userId: session.user.id,
+          username: data?.username ?? null,
+          email: session.user.email ?? null,
+          token: session.access_token,
+        });
+      }
     };
 
     // Read the stored session straight away, then follow later changes.
@@ -69,9 +91,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Run outside the auth callback, as supabase-js recommends.
       setTimeout(() => void apply(session), 0);
     });
+    const onDev = () => void supabase.auth.getSession().then(({ data: current }) => apply(current.session));
+    window.addEventListener('dnd:dev-player', onDev);
     return () => {
       active = false;
       data.subscription.unsubscribe();
+      window.removeEventListener('dnd:dev-player', onDev);
     };
   }, []);
 
@@ -79,6 +104,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       signOut: async () => {
+        if (getDevPlayer()) {
+          setDevPlayer(null);
+          return;
+        }
         await supabase.auth.signOut();
       },
     }),

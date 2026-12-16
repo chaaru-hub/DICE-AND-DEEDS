@@ -1,9 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { GameOverView } from '@dnd/shared';
+import { deckCards, type GameEvent, type GameOverView } from '@dnd/shared';
 import type { EndGameInput } from '../src/db/gameDb';
 import { WriteQueue } from '../src/db/writeQueue';
+import type { Rng } from '../src/game/engine';
 import { RoomManager, type RoomManagerOptions } from '../src/game/roomManager';
 import { codes, FakeGameDb, recordingLogger, sequence } from './fakes';
+
+/**
+ * Rolls these dice in order, then 1s. Starting a game first shuffles both
+ * decks (14 + 15 draws), so those draws are answered with 0.
+ */
+function dice(...rolls: [number, number][]): Rng {
+  let shuffleDraws = deckCards('luck').length - 1 + deckCards('fund').length - 1;
+  const values = rolls.flat().map((d) => (d - 1) / 6 + 0.01);
+  return () => (shuffleDraws-- > 0 ? 0 : (values.shift() ?? 0));
+}
 
 function setup(overrides: Partial<RoomManagerOptions> = {}) {
   const db = new FakeGameDb();
@@ -12,6 +23,7 @@ function setup(overrides: Partial<RoomManagerOptions> = {}) {
   let clock = new Date('2026-12-16T10:00:00.000Z').getTime();
   const gameOvers: GameOverView[] = [];
   const closed: string[] = [];
+  const events: GameEvent[][] = [];
   const rooms = new RoomManager({
     db,
     queue,
@@ -22,12 +34,14 @@ function setup(overrides: Partial<RoomManagerOptions> = {}) {
     emptyWaitingRoomGraceMs: 1000,
     onGameOver: (r) => gameOvers.push(r),
     onRoomClosed: (c) => closed.push(c),
+    onGameEvents: (_code, e) => events.push(e),
+    rng: () => 0,
     ...overrides,
   });
   const tick = (ms: number) => {
     clock += ms;
   };
-  return { db, logger, queue, rooms, gameOvers, closed, tick };
+  return { db, logger, queue, rooms, gameOvers, closed, tick, events };
 }
 
 /** alice hosts AAAAAA, bob and carol join, and alice starts the game. */
@@ -193,20 +207,45 @@ describe('RoomManager game', () => {
     expect(rooms.startGame('alice').ok).toBe(false);
   });
 
+  it('the game starts on the board: everyone on START, alice to roll', async () => {
+    const { rooms, events } = await startedGame();
+    const game = rooms.getRoom('AAAAAA')?.game;
+    expect(game?.players.map((p) => [p.id, p.cash, p.position])).toEqual([
+      ['alice', 15000, 0],
+      ['bob', 15000, 0],
+      ['carol', 15000, 0],
+    ]);
+    expect(game?.current).toBe('alice');
+    expect(game && 'decks' in game).toBe(false); // the deck order stays secret
+    expect(events.at(-1)).toEqual([{ type: 'turn', playerId: 'alice' }]);
+  });
+
+  it('moves go through the rules and are broadcast', async () => {
+    const { rooms, events } = await startedGame({ rng: dice([2, 4]) });
+    expect(rooms.gameAction('bob', { type: 'roll' })).toEqual({ ok: false, error: 'It is not your turn.' });
+    expect(rooms.gameAction('alice', { type: 'roll' }).ok).toBe(true);
+    expect(events.at(-1)?.map((e) => e.type)).toEqual(['rolled', 'moved']);
+    expect(rooms.gameAction('alice', { type: 'buy' }).ok).toBe(true);
+    expect(rooms.getRoom('AAAAAA')?.game?.properties[6]?.owner).toBe('alice');
+    expect(rooms.gameAction('alice', { type: 'end_turn' }).ok).toBe(true);
+    expect(rooms.getRoom('AAAAAA')?.game?.current).toBe('bob');
+    expect(rooms.gameAction('dave', { type: 'roll' }).ok).toBe(false);
+  });
+
   it('last player standing ends the game with placements and calls end_game', async () => {
-    const { rooms, db, queue, gameOvers } = await startedGame();
-    rooms.updateFinances('AAAAAA', 'alice', 2100, 3400);
-    rooms.recordTurn('AAAAAA');
-    rooms.recordTurn('AAAAAA');
-    rooms.declareBankrupt('AAAAAA', 'carol');
+    const { rooms, db, queue, gameOvers } = await startedGame({ rng: dice([2, 4]) });
+    rooms.gameAction('alice', { type: 'roll' });
+    rooms.gameAction('alice', { type: 'buy' }); // Agra for ₹1,000
+    rooms.gameAction('alice', { type: 'end_turn' });
+    expect(rooms.resign('carol').ok).toBe(true);
     expect(gameOvers).toHaveLength(0);
     expect(rooms.resign('bob').ok).toBe(true);
     await queue.drain();
 
     const end = db.callsTo('endGame')[0]?.args[0] as EndGameInput;
-    expect(end).toMatchObject({ roomId: 'room-1', winnerId: 'alice', reason: 'last_player_standing', turnCount: 2 });
+    expect(end).toMatchObject({ roomId: 'room-1', winnerId: 'alice', reason: 'last_player_standing', turnCount: 1 });
     expect(end.results).toEqual([
-      { player_id: 'alice', final_cash: 2100, final_net_worth: 3400, placement: 1, is_winner: true, is_bankrupt: false },
+      { player_id: 'alice', final_cash: 14000, final_net_worth: 15000, placement: 1, is_winner: true, is_bankrupt: false },
       { player_id: 'bob', final_cash: 0, final_net_worth: 0, placement: 2, is_winner: false, is_bankrupt: true },
       { player_id: 'carol', final_cash: 0, final_net_worth: 0, placement: 3, is_winner: false, is_bankrupt: true },
     ]);
@@ -218,22 +257,44 @@ describe('RoomManager game', () => {
 
   it('the time limit ends the game and the richest player wins', async () => {
     vi.useFakeTimers();
-    const { rooms, db, queue } = await startedGame({ gameTimeLimitMs: 60_000 });
-    rooms.updateFinances('AAAAAA', 'alice', 100, 1200);
-    rooms.updateFinances('AAAAAA', 'bob', 500, 4100);
-    rooms.updateFinances('AAAAAA', 'carol', 900, 2000);
+    const { rooms, db, queue } = await startedGame({ gameTimeLimitMs: 60_000, rng: dice([1, 2], [1, 3]) });
+    rooms.gameAction('alice', { type: 'roll' }); // 3: Vadodara
+    rooms.gameAction('alice', { type: 'decline' });
+    rooms.gameAction('alice', { type: 'end_turn' });
+    rooms.gameAction('bob', { type: 'roll' }); // 4: Toll, pays ₹1,500
     vi.advanceTimersByTime(60_000);
     await vi.runAllTimersAsync();
     await queue.drain();
 
     const end = db.callsTo('endGame')[0]?.args[0] as EndGameInput;
     expect(end.reason).toBe('time_limit');
-    expect(end.winnerId).toBe('bob');
-    expect(end.results.map((r) => [r.player_id, r.placement])).toEqual([
-      ['bob', 1],
-      ['carol', 2],
-      ['alice', 3],
+    expect(end.winnerId).toBe('alice');
+    expect(end.results.map((r) => [r.player_id, r.placement, r.final_cash])).toEqual([
+      ['alice', 1, 15000],
+      ['carol', 2, 15000],
+      ['bob', 3, 13500],
     ]);
+  });
+
+  it('plays the turn of a player who has dropped out, so the game never stalls', async () => {
+    vi.useFakeTimers();
+    const { rooms } = await startedGame({ rng: dice([1, 2]), offlineTurnTimeoutMs: 5_000, turnTimeoutMs: 60_000 });
+    rooms.disconnect('alice', 's-alice');
+    vi.advanceTimersByTime(4_999);
+    expect(rooms.getRoom('AAAAAA')?.game?.current).toBe('alice');
+    vi.advanceTimersByTime(1);
+    const game = rooms.getRoom('AAAAAA')?.game;
+    expect(game?.current).toBe('bob'); // rolled, declined Vadodara, ended the turn
+    expect(game?.properties[3]?.owner).toBeNull();
+  });
+
+  it('a connected player gets the longer deadline', async () => {
+    vi.useFakeTimers();
+    const { rooms } = await startedGame({ rng: dice([1, 2]), offlineTurnTimeoutMs: 5_000, turnTimeoutMs: 60_000 });
+    vi.advanceTimersByTime(30_000);
+    expect(rooms.getRoom('AAAAAA')?.game?.current).toBe('alice');
+    vi.advanceTimersByTime(30_000);
+    expect(rooms.getRoom('AAAAAA')?.game?.current).toBe('bob');
   });
 
   it('leaving a running game counts as bankruptcy and closes the session', async () => {

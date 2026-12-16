@@ -1,16 +1,21 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import {
   MAX_PLAYERS,
   MIN_PLAYERS,
+  toView,
   type Ack,
   type CreateRoomPayload,
   type EndReason,
+  type GameAction,
+  type GameEvent,
   type GameOverView,
+  type GameState,
   type JoinRoomPayload,
   type PlayerResult,
   type RoomStatus,
   type RoomView,
 } from '@dnd/shared';
+import { applyAction, autoAct, endOnTime, netWorth, newGame, resign as resignInGame, type EngineResult, type Rng } from './engine';
 import { randomRoomCode, type GameDb } from '../db/gameDb';
 import type { DbResult } from '../db/retry';
 import type { WriteQueue } from '../db/writeQueue';
@@ -20,10 +25,9 @@ interface PlayerState {
   playerId: string;
   seat: number;
   pawn: string | null;
+  username: string | null;
   sockets: Set<string>;
   bankrupt: boolean;
-  cash: number;
-  netWorth: number;
 }
 
 interface Room {
@@ -40,6 +44,9 @@ interface Room {
   bankruptOrder: string[];
   timeLimitTimer: ReturnType<typeof setTimeout> | null;
   abandonTimer: ReturnType<typeof setTimeout> | null;
+  /** Plays the current turn if the player takes too long. */
+  turnTimer: ReturnType<typeof setTimeout> | null;
+  game: GameState | null;
 }
 
 export interface RoomManagerOptions {
@@ -53,8 +60,16 @@ export interface RoomManagerOptions {
   gameTimeLimitMs?: number;
   /** How long a waiting room with nobody connected survives. */
   emptyWaitingRoomGraceMs?: number;
-  startingCash?: number;
+  /** Dice and shuffles. Defaults to crypto randomness. */
+  rng?: Rng;
+  /** Time a connected player has for their turn before it is played for them. */
+  turnTimeoutMs?: number;
+  /** Same, for a player who is disconnected. */
+  offlineTurnTimeoutMs?: number;
+  /** Finds a player's username to show in the room. */
+  lookupUsername?: (playerId: string) => Promise<string | null>;
   onRoomState?: (room: RoomView) => void;
+  onGameEvents?: (code: string, events: GameEvent[]) => void;
   onGameOver?: (result: GameOverView) => void;
   onRoomClosed?: (code: string) => void;
 }
@@ -81,7 +96,9 @@ export class RoomManager {
   private readonly newCode: () => string;
   private readonly gameTimeLimitMs: number;
   private readonly graceMs: number;
-  private readonly startingCash: number;
+  private readonly rng: Rng;
+  private readonly turnTimeoutMs: number;
+  private readonly offlineTurnTimeoutMs: number;
 
   constructor(private readonly options: RoomManagerOptions) {
     this.now = options.now ?? (() => new Date());
@@ -89,7 +106,9 @@ export class RoomManager {
     this.newCode = options.newCode ?? randomRoomCode;
     this.gameTimeLimitMs = options.gameTimeLimitMs ?? 0;
     this.graceMs = options.emptyWaitingRoomGraceMs ?? 60_000;
-    this.startingCash = options.startingCash ?? 1500;
+    this.rng = options.rng ?? (() => randomInt(0, 2 ** 32) / 2 ** 32);
+    this.turnTimeoutMs = options.turnTimeoutMs ?? 120_000;
+    this.offlineTurnTimeoutMs = options.offlineTurnTimeoutMs ?? 20_000;
   }
 
   // -------------------------------------------------------------------------
@@ -153,9 +172,12 @@ export class RoomManager {
         bankruptOrder: [],
         timeLimitTimer: null,
         abandonTimer: null,
+        turnTimer: null,
+        game: null,
       };
       room.players.set(userId, this.newPlayer(userId, 0, pawn));
       this.rooms.set(code, room);
+      this.loadUsername(room, userId);
       this.roomOfUser.set(userId, code);
       this.attachSocket(room, userId, socketId);
       this.emitState(room);
@@ -186,6 +208,7 @@ export class RoomManager {
     const pawn = cleanPawn(payload.pawn);
     room.players.set(userId, this.newPlayer(userId, seat, pawn));
     this.roomOfUser.set(userId, code);
+    this.loadUsername(room, userId);
     const at = this.now();
     this.write(room, 'addPlayer', () => this.options.db.addPlayer(room.id, userId, seat, pawn, at));
     this.attachSocket(room, userId, socketId);
@@ -220,7 +243,7 @@ export class RoomManager {
 
     if (room.status === 'playing') {
       // Leaving a running game counts as going bankrupt.
-      this.declareBankrupt(room.code, userId);
+      if (room.game) this.commit(room, resignInGame(room.game, userId, this.rng));
     }
     return ok(null);
   }
@@ -234,6 +257,7 @@ export class RoomManager {
     const room = this.roomFor(userId);
     if (!room) return null;
     this.attachSocket(room, userId, socketId);
+    if (room.game?.current === userId) this.armTurnTimer(room); // back online: full time again
     this.emitState(room);
     return this.view(room);
   }
@@ -247,6 +271,7 @@ export class RoomManager {
     if (player.sockets.size === 0) {
       const at = this.now();
       this.write(room, 'closeSession', () => this.options.db.closeSession(room.id, userId, at));
+      if (room.game?.current === userId) this.armTurnTimer(room); // offline: shorter deadline
     }
     if (room.status === 'waiting' && this.connectedCount(room) === 0 && !room.abandonTimer) {
       room.abandonTimer = setTimeout(() => {
@@ -271,10 +296,10 @@ export class RoomManager {
     const at = this.now();
     room.status = 'playing';
     room.startedAt = at;
-    for (const player of room.players.values()) {
-      player.cash = this.startingCash;
-      player.netWorth = this.startingCash;
-    }
+    room.game = newGame(
+      [...room.players.values()].map((p) => ({ id: p.playerId, seat: p.seat, pawn: p.pawn })),
+      this.rng,
+    );
     this.write(room, 'startGame', () => this.options.db.startGame(room.id, at));
 
     if (this.gameTimeLimitMs > 0) {
@@ -284,43 +309,26 @@ export class RoomManager {
       }, this.gameTimeLimitMs);
     }
     this.emitState(room);
+    this.emitEvents(room, [{ type: 'turn', playerId: room.game.current }]);
+    this.armTurnTimer(room);
     return ok(this.view(room));
   }
 
   resign(userId: string): Ack<null> {
     const room = this.roomFor(userId);
-    if (!room || room.status !== 'playing') return err('You are not in a running game.');
-    this.declareBankrupt(room.code, userId);
+    if (!room || room.status !== 'playing' || !room.game) return err('You are not in a running game.');
+    this.commit(room, resignInGame(room.game, userId, this.rng));
     return ok(null);
   }
 
-  /** Called by the game engine after each turn. */
-  recordTurn(code: string): void {
-    const room = this.rooms.get(code);
-    if (room?.status === 'playing') room.turnCount += 1;
-  }
-
-  /** Called by the game engine whenever a player's money changes. */
-  updateFinances(code: string, playerId: string, cash: number, netWorth: number): void {
-    const player = this.rooms.get(code)?.players.get(playerId);
-    if (!player || player.bankrupt) return;
-    player.cash = Math.trunc(cash);
-    player.netWorth = Math.trunc(netWorth);
-  }
-
-  /** Called by the game engine when a player goes bankrupt (or resigns). */
-  declareBankrupt(code: string, playerId: string): void {
-    const room = this.rooms.get(code);
-    const player = room?.players.get(playerId);
-    if (!room || !player || room.status !== 'playing' || player.bankrupt) return;
-    player.bankrupt = true;
-    player.cash = 0;
-    player.netWorth = 0;
-    room.bankruptOrder.push(playerId);
-
-    const alive = [...room.players.values()].filter((p) => !p.bankrupt);
-    if (alive.length <= 1) this.finish(room, 'last_player_standing');
-    else this.emitState(room);
+  /** A move in the game, checked against the rules. */
+  gameAction(userId: string, action: GameAction): Ack<null> {
+    const room = this.roomFor(userId);
+    if (!room || room.status !== 'playing' || !room.game) return err('You are not in a running game.');
+    const result = applyAction(room.game, userId, action, this.rng);
+    if (!result.ok) return err(result.error);
+    this.commit(room, result);
+    return ok(null);
   }
 
   /** Stops timers; used on server shutdown and in tests. */
@@ -336,11 +344,19 @@ export class RoomManager {
     if (room.status !== 'playing') return;
     this.clearTimers(room);
     room.status = 'finished';
+    if (reason === 'time_limit' && room.game && room.game.phase !== 'over') {
+      const ended = endOnTime(room.game);
+      room.game = ended.state;
+      this.emitEvents(room, ended.events);
+    }
+    const game = room.game;
+    const worth = (id: string) => (game ? netWorth(game, id) : 0);
+    const cashOf = (id: string) => game?.players.find((p) => p.id === id)?.cash ?? 0;
 
     const players = [...room.players.values()];
     const alive = players
       .filter((p) => !p.bankrupt)
-      .sort((a, b) => b.netWorth - a.netWorth || a.seat - b.seat);
+      .sort((a, b) => worth(b.playerId) - worth(a.playerId) || a.seat - b.seat);
     const outLastFirst = [...room.bankruptOrder]
       .reverse()
       .map((id) => room.players.get(id))
@@ -350,8 +366,8 @@ export class RoomManager {
     const winnerId = ranking[0]?.playerId ?? null;
     const results: PlayerResult[] = ranking.map((p, index) => ({
       player_id: p.playerId,
-      final_cash: p.cash,
-      final_net_worth: p.netWorth,
+      final_cash: p.bankrupt ? 0 : cashOf(p.playerId),
+      final_net_worth: p.bankrupt ? 0 : worth(p.playerId),
       placement: index + 1,
       is_winner: p.playerId === winnerId,
       is_bankrupt: p.bankrupt,
@@ -365,6 +381,80 @@ export class RoomManager {
     this.emitState(room);
     this.safely('onGameOver', () => this.options.onGameOver?.({ code: room.code, winnerId, reason, results }));
     this.close(room);
+  }
+
+  /** Applies an engine result: store the state, track bankruptcies, broadcast, end the game if over. */
+  private commit(room: Room, result: EngineResult): void {
+    if (!result.ok) {
+      this.options.logger.warn('engine refused a system move', { roomId: room.id, error: result.error });
+      return;
+    }
+    room.game = result.state;
+    for (const event of result.events) {
+      if (event.type === 'turn') room.turnCount += 1;
+      if (event.type === 'bankrupt') {
+        const player = room.players.get(event.playerId);
+        if (player && !player.bankrupt) {
+          player.bankrupt = true;
+          room.bankruptOrder.push(event.playerId);
+        }
+      }
+    }
+    this.emitEvents(room, result.events);
+    if (room.game.phase === 'over') {
+      this.finish(room, 'last_player_standing');
+      return;
+    }
+    this.emitState(room);
+    this.armTurnTimer(room);
+  }
+
+  /** Fills in the player's username in the background; the room shows it once known. */
+  private loadUsername(room: Room, playerId: string): void {
+    const lookup = this.options.lookupUsername;
+    if (!lookup) return;
+    lookup(playerId).then(
+      (username) => {
+        const player = room.players.get(playerId);
+        if (!player || !username) return;
+        player.username = username;
+        if (this.rooms.get(room.code) === room) this.emitState(room);
+      },
+      (error: unknown) =>
+        this.options.logger.warn('username lookup failed', { playerId, error: error instanceof Error ? error.message : String(error) }),
+    );
+  }
+
+  private emitEvents(room: Room, events: GameEvent[]): void {
+    if (events.length === 0) return;
+    this.safely('onGameEvents', () => this.options.onGameEvents?.(room.code, events));
+  }
+
+  /** Gives the current player a deadline; when it passes, their turn is played for them. */
+  private armTurnTimer(room: Room): void {
+    if (room.turnTimer) clearTimeout(room.turnTimer);
+    room.turnTimer = null;
+    if (room.status !== 'playing' || !room.game || room.game.phase === 'over') return;
+    const current = room.players.get(room.game.current);
+    const online = (current?.sockets.size ?? 0) > 0;
+    room.turnTimer = setTimeout(() => {
+      room.turnTimer = null;
+      this.playForAbsent(room);
+    }, online ? this.turnTimeoutMs : this.offlineTurnTimeoutMs);
+  }
+
+  private playForAbsent(room: Room): void {
+    const game = room.game;
+    if (room.status !== 'playing' || !game) return;
+    const who = game.current;
+    // Finish this player's whole turn, but never loop forever.
+    for (let step = 0; step < 30; step++) {
+      const state = room.game;
+      if (room.status !== 'playing' || !state || state.current !== who || state.phase === 'over') return;
+      const result = autoAct(state, this.rng);
+      if (!result.ok) return;
+      this.commit(room, result);
+    }
   }
 
   private abandon(room: Room): void {
@@ -427,7 +517,7 @@ export class RoomManager {
   }
 
   private newPlayer(playerId: string, seat: number, pawn: string | null): PlayerState {
-    return { playerId, seat, pawn, sockets: new Set(), bankrupt: false, cash: 0, netWorth: 0 };
+    return { playerId, seat, pawn, username: null, sockets: new Set(), bankrupt: false };
   }
 
   private freeSeat(room: Room): number {
@@ -446,8 +536,10 @@ export class RoomManager {
   private clearTimers(room: Room): void {
     if (room.timeLimitTimer) clearTimeout(room.timeLimitTimer);
     if (room.abandonTimer) clearTimeout(room.abandonTimer);
+    if (room.turnTimer) clearTimeout(room.turnTimer);
     room.timeLimitTimer = null;
     room.abandonTimer = null;
+    room.turnTimer = null;
   }
 
   private view(room: Room): RoomView {
@@ -458,12 +550,14 @@ export class RoomManager {
       hostId: room.hostId,
       maxPlayers: room.maxPlayers,
       startedAt: room.startedAt?.toISOString() ?? null,
+      game: room.game ? toView(room.game) : null,
       players: [...room.players.values()]
         .sort((a, b) => a.seat - b.seat)
         .map((p) => ({
           playerId: p.playerId,
           seat: p.seat,
           pawn: p.pawn,
+          username: p.username,
           connected: p.sockets.size > 0,
           bankrupt: p.bankrupt,
         })),

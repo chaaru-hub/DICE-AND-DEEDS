@@ -6,6 +6,12 @@ export type {
   PlayerStatsRow,
 } from './db';
 
+export * from './game/board';
+export * from './game/cards';
+export * from './game/types';
+export * from './devPlayers';
+import type { GameAction, GameEvent, GameView } from './game/types';
+
 // ---------------------------------------------------------------------------
 // Domain values (mirror the CHECK constraints in the migration)
 // ---------------------------------------------------------------------------
@@ -40,6 +46,7 @@ export interface RoomPlayerView {
   playerId: string;
   seat: number;
   pawn: string | null;
+  username: string | null;
   connected: boolean;
   bankrupt: boolean;
 }
@@ -52,6 +59,8 @@ export interface RoomView {
   maxPlayers: number;
   startedAt: string | null;
   players: RoomPlayerView[];
+  /** The board, once the game has started. */
+  game: GameView | null;
 }
 
 export interface GameOverView {
@@ -78,9 +87,15 @@ export interface ClientToServerEvents {
   'game:start': (ack: (res: Ack<RoomView>) => void) => void;
   /** The player gives up (goes bankrupt voluntarily). */
   'game:resign': (ack: (res: Ack<null>) => void) => void;
+  /** A move in the game. The server checks it against the rules. */
+  'game:action': (action: GameAction, ack: (res: Ack<null>) => void) => void;
 }
 
 export interface ServerToClientEvents {
+  /** Sent once on every connection: the room you are in, or null. */
+  'room:current': (room: RoomView | null) => void;
   'room:state': (room: RoomView) => void;
+  /** What just happened, in order, for animation and the game log. */
+  'game:events': (payload: { code: string; events: GameEvent[] }) => void;
   'game:over': (result: GameOverView) => void;
 }

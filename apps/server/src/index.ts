@@ -1,5 +1,5 @@
 import { createGameServer } from './app';
-import { createTokenVerifier } from './auth';
+import { createTokenVerifier, devAuthAllowed } from './auth';
 import { loadConfig } from './config';
 import { createGameDb, createServiceClient } from './db/gameDb';
 import { consoleLogger as logger } from './logger';
@@ -7,13 +7,21 @@ import { consoleLogger as logger } from './logger';
 const config = loadConfig();
 const client = createServiceClient(config.supabaseUrl, config.serviceRoleKey);
 const db = createGameDb(client, { logger });
+const devAuth = devAuthAllowed();
+if (devAuth) logger.warn('DEV_FAKE_AUTH is on: demo players can sign in without a password. Never use this in production.');
+
+async function lookupUsername(playerId: string): Promise<string | null> {
+  const { data } = await client.from('profiles').select('username').eq('id', playerId).maybeSingle();
+  return data?.username ?? null;
+}
 
 const server = createGameServer({
   db,
-  verifyToken: createTokenVerifier(client, logger),
+  verifyToken: createTokenVerifier(client, logger, devAuth),
   clientOrigin: config.clientOrigin,
   logger,
   gameTimeLimitMs: config.gameTimeLimitMs,
+  roomOptions: { lookupUsername },
 });
 
 // A stray error must never take down every running game.

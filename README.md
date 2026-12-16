@@ -36,6 +36,24 @@ to where the web app runs (e.g. `http://localhost:5173`) and add
 `http://localhost:5173/login` to the redirect URLs, so the confirmation email
 link comes back to the app.
 
+### Playing
+
+Sign in, start a room, share its 6-letter code, and the host starts the game.
+The rules run only on the game server (`apps/server/src/game/engine.ts`):
+₹15,000 to start, ₹2,000 for passing START, doubles roll again (three send you
+to PAUSE), rent from the title deeds (doubled for a full colour group), Metro
+and utility rent, taxes, Lucky Draw and City Fund cards, even building, half-
+price selling, mortgages (+10% to repay), a ₹500 PAUSE fine, and bankruptcy.
+A player who takes too long (2 minutes, or 20 seconds if disconnected) has
+their turn played for them. Not yet included: auctions and trading.
+
+### Local testing with several players
+
+`apps/server/.env.development.local` (`DEV_FAKE_AUTH=1`) and
+`apps/web/.env.development.local` (`VITE_DEV_FAKE_AUTH=1`) let each browser tab
+play as a demo player from the seed. Development only; delete both files to
+turn it off. `/dev/board` shows the 3D board with sample buildings.
+
 ### Seeing the game records
 
 There is no admin page. Paste the queries in `supabase/queries/report.sql`

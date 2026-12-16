@@ -1,6 +1,8 @@
 import { Link, Navigate, Route, Routes } from 'react-router';
 import { useAuth } from './auth/AuthProvider';
 import { Button, Loading, Notice } from './components/ui';
+import { BoardPreview } from './game/BoardPreview';
+import { PlayPage } from './game/PlayPage';
 import { configError } from './lib/supabase';
 import { LoginPage } from './pages/LoginPage';
 
@@ -8,7 +10,7 @@ function Header() {
   const auth = useAuth();
   return (
     <header className="border-b border-line bg-surface">
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
+      <div className="flex h-14 items-center justify-between px-4 sm:px-6">
         <Link to="/" className="flex items-center gap-2.5 font-semibold">
           <img src="/favicon.svg" alt="" className="size-6" />
           Dice and Deeds
@@ -16,7 +18,7 @@ function Header() {
         {auth.status === 'signed-in' && (
           <div className="flex items-center gap-3 text-sm">
             <span className="text-ink-soft">
-              Signed in as <span className="font-medium text-ink">{auth.username ?? auth.session?.user.email}</span>
+              Signed in as <span className="font-medium text-ink">{auth.username ?? auth.email}</span>
             </span>
             <Button onClick={() => void auth.signOut()}>Sign out</Button>
           </div>
@@ -30,31 +32,36 @@ function Home() {
   const auth = useAuth();
   if (auth.status === 'loading') return <Loading what="your account" />;
   if (auth.status === 'signed-out') return <Navigate to="/login" replace />;
-  return (
-    <div className="max-w-xl pt-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Welcome{auth.username ? `, ${auth.username}` : ''}</h1>
-      <p className="mt-2 text-ink-soft">The game board will live here once it is built.</p>
-    </div>
-  );
+  return <PlayPage />;
 }
 
 export function App() {
   return (
     <div className="min-h-screen">
       <Header />
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-        {configError ? (
+      {configError ? (
+        <main className="mx-auto max-w-3xl px-4 py-8">
           <Notice tone="danger" title="The app is not configured">
             {configError}
           </Notice>
-        ) : (
+        </main>
+      ) : (
+        <main>
           <Routes>
             <Route path="/" element={<Home />} />
-            <Route path="/login" element={<LoginPage />} />
+            <Route
+              path="/login"
+              element={
+                <div className="px-4 py-8">
+                  <LoginPage />
+                </div>
+              }
+            />
+            {import.meta.env.DEV && <Route path="/dev/board" element={<BoardPreview />} />}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        )}
-      </main>
+        </main>
+      )}
     </div>
   );
 }

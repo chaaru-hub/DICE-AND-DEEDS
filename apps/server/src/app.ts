@@ -13,7 +13,9 @@ export interface GameServerOptions {
   clientOrigin: string;
   logger: Logger;
   gameTimeLimitMs?: number;
-  roomOptions?: Partial<Pick<RoomManagerOptions, 'now' | 'newId' | 'newCode' | 'emptyWaitingRoomGraceMs' | 'startingCash'>>;
+  roomOptions?: Partial<
+    Pick<RoomManagerOptions, 'now' | 'newId' | 'newCode' | 'emptyWaitingRoomGraceMs' | 'rng' | 'turnTimeoutMs' | 'offlineTurnTimeoutMs' | 'lookupUsername'>
+  >;
 }
 
 export interface GameServerHandle {
@@ -39,6 +41,7 @@ export function createGameServer(options: GameServerOptions): GameServerHandle {
     ...(options.gameTimeLimitMs !== undefined ? { gameTimeLimitMs: options.gameTimeLimitMs } : {}),
     onRoomState: (room) => broadcast?.onRoomState(room),
     onGameOver: (result) => broadcast?.onGameOver(result),
+    onGameEvents: (code, events) => broadcast?.onGameEvents(code, events),
     onRoomClosed: (code) => broadcast?.onRoomClosed(code),
   });
   const io = attachSocketServer(httpServer, { rooms, verifyToken, clientOrigin, logger });

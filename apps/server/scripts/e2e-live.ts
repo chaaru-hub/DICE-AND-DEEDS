@@ -66,9 +66,18 @@ async function playFullGame(): Promise<void> {
   clock = base + 30 * MIN;
   check('tobias reconnects', rooms.connect(TOBIAS, 'tobias-tab-2') !== null);
 
-  for (let i = 0; i < 12; i++) rooms.recordTurn(code);
-  rooms.updateFinances(code, MIRA, 2100, 5200);
-  rooms.updateFinances(code, TOBIAS, 40, 300);
+  // Mira plays one real turn through the rules engine.
+  check('mira rolls', rooms.gameAction(MIRA, { type: 'roll' }).ok);
+  for (let guard = 0; guard < 10 && rooms.getRoom(code)?.game?.current === MIRA; guard++) {
+    const phase = rooms.getRoom(code)?.game?.phase;
+    if (phase === 'buy') rooms.gameAction(MIRA, { type: 'buy' });
+    else if (phase === 'roll') rooms.gameAction(MIRA, { type: 'roll' });
+    else if (phase === 'end') rooms.gameAction(MIRA, { type: 'end_turn' });
+    else break;
+  }
+  const beforeEnd = rooms.getRoom(code)?.game;
+  const miraCash = beforeEnd?.players.find((p) => p.id === MIRA)?.cash ?? -1;
+  check('turn passed to tobias', beforeEnd?.current === TOBIAS, beforeEnd?.current);
 
   clock = Date.now(); // the game ends now
   check('tobias resigns, ending the game', rooms.resign(TOBIAS).ok);
@@ -79,7 +88,7 @@ async function playFullGame(): Promise<void> {
   check('room is finished', summary?.status === 'finished', summary?.status);
   check('winner in room_summary is mira', summary?.winner_username === 'mira', summary?.winner_username);
   check('end reason is last_player_standing', summary?.end_reason === 'last_player_standing', summary?.end_reason);
-  check('turn count saved (12)', summary?.turn_count === 12, summary?.turn_count);
+  check('turn count saved (1)', summary?.turn_count === 1, summary?.turn_count);
   check('player count is 2', summary?.player_count === 2, summary?.player_count);
   check(`duration ~${Math.round(startedToEnd / 60)} min`, near(summary?.duration_seconds, startedToEnd), summary?.duration_seconds);
 
@@ -95,8 +104,8 @@ async function playFullGame(): Promise<void> {
     .eq('room_id', roomId)
     .order('placement');
   check(
-    'results saved: mira 1st 2100/5200, tobias 2nd bankrupt',
-    players?.[0]?.player_id === MIRA && players[0].final_cash === 2100 && players[0].final_net_worth === 5200 &&
+    'results saved: mira 1st with her real cash, tobias 2nd bankrupt',
+    players?.[0]?.player_id === MIRA && players[0].final_cash === miraCash && (players[0].final_net_worth ?? 0) >= miraCash &&
       players[0].is_winner && !players[0].is_bankrupt &&
       players?.[1]?.player_id === TOBIAS && players[1].is_bankrupt && !players[1].is_winner,
     players,
@@ -112,7 +121,7 @@ async function playFullGame(): Promise<void> {
   const { data: after } = await client.from('room_summary').select('winner_username, end_reason, turn_count').eq('room_id', roomId).single();
   check(
     'calling end_game again changes nothing',
-    again.ok && after?.winner_username === 'mira' && after.end_reason === 'last_player_standing' && after.turn_count === 12,
+    again.ok && after?.winner_username === 'mira' && after.end_reason === 'last_player_standing' && after.turn_count === 1,
     after,
   );
   const recreate = await db.createRoom({ roomId, code: 'ZZZZZZ', hostId: MIRA, maxPlayers: 4, pawn: null, at: new Date(base) });

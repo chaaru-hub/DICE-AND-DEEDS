@@ -67,6 +67,12 @@ const until = async (check: () => boolean) => {
 };
 
 describe('socket server', () => {
+  it('tells a newly connected player they are in no room', async () => {
+    const socket: ClientSocket = connectClient(baseUrl, { auth: { token: 'token-alice' }, transports: ['websocket'], reconnection: false, forceNew: true });
+    clients.push(socket);
+    expect(await new Promise((resolve) => socket.once('room:current', resolve))).toBeNull();
+  });
+
   it('rejects a connection without a valid token', async () => {
     await expect(connect('wrong')).rejects.toThrow('unauthorized');
   });
@@ -91,9 +97,14 @@ describe('socket server', () => {
     const aliceSeesBobOffline = next(alice, 'room:state', (r) => r.players.some((p) => p.playerId === 'bob' && !p.connected));
     bob.disconnect();
     await aliceSeesBobOffline;
-    const bobAgain = await connect('token-bob');
+    const bobAgainSocket = connectClient(baseUrl, { auth: { token: 'token-bob' }, transports: ['websocket'], reconnection: false, forceNew: true }) as ClientSocket;
+    clients.push(bobAgainSocket);
+    // The reconnecting player is sent the running game straight away.
+    const bobGetsGame = new Promise<RoomView | null>((resolve) => bobAgainSocket.once('room:current', resolve));
     const back = await next(alice, 'room:state', (r) => r.players.every((p) => p.connected));
     expect(back.status).toBe('playing');
+    expect(await bobGetsGame).toMatchObject({ code: 'ROOMAB', status: 'playing' });
+    const bobAgain = bobAgainSocket;
 
     const overForAlice = next(alice, 'game:over');
     const overForBob = next(bobAgain, 'game:over');
@@ -106,6 +117,27 @@ describe('socket server', () => {
     const bobSessions = db.calls.filter((c) => c.args[1] === 'bob').map((c) => c.method);
     expect(bobSessions).toEqual(['addPlayer', 'openSession', 'closeSession', 'openSession']);
     expect(db.methods()).toEqual(expect.arrayContaining(['createRoom', 'startGame', 'endGame']));
+  });
+
+  it('plays a move over the socket and broadcasts the board and events', async () => {
+    const alice = await connect('token-alice');
+    const bob = await connect('token-bob');
+    await alice.emitWithAck('room:create', {});
+    await bob.emitWithAck('room:join', { code: 'ROOMAB' });
+    await alice.emitWithAck('game:start');
+
+    const notYours: Ack<null> = await bob.emitWithAck('game:action', { type: 'roll' });
+    expect(notYours).toEqual({ ok: false, error: 'It is not your turn.' });
+    const junk: Ack<null> = await alice.emitWithAck('game:action', { type: 'win_game' } as never);
+    expect(junk).toEqual({ ok: false, error: 'Unknown move.' });
+
+    const bobSees = next(bob, 'game:events', (p) => p.events.some((e) => e.type === 'rolled'));
+    const bobBoard = next(bob, 'room:state', (r) => r.game?.dice !== null);
+    expect((await alice.emitWithAck('game:action', { type: 'roll' })).ok).toBe(true);
+    const { events } = await bobSees;
+    expect(events[0]).toMatchObject({ type: 'rolled', playerId: 'alice' });
+    const board = await bobBoard;
+    expect(board.game?.players.find((p) => p.id === 'alice')?.position).toBeGreaterThan(0);
   });
 
   it('survives garbage payloads and missing acks', async () => {

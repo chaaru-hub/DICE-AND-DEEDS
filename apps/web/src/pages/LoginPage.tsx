@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { Button, inputClass, Notice } from '../components/ui';
 import { useAuth } from '../auth/AuthProvider';
+import { DEV_NAMES, devAuthEnabled, setDevPlayer } from '../lib/devAuth';
 import { supabase } from '../lib/supabase';
 
 type Mode = 'sign-in' | 'sign-up';
@@ -151,6 +152,19 @@ export function LoginPage() {
           {mode === 'sign-in' ? 'Create an account' : 'Sign in'}
         </button>
       </p>
+      {devAuthEnabled && (
+        <section className="mt-8 rounded-lg border border-dashed border-line p-4">
+          <h2 className="text-sm font-semibold">Local testing</h2>
+          <p className="mt-1 text-xs text-ink-soft">Play as a demo player in this tab. Open more tabs to add more players. Only works in development.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {DEV_NAMES.map((n) => (
+              <Button key={n} onClick={() => setDevPlayer(n)}>
+                {n}
+              </Button>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

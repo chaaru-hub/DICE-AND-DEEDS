@@ -4,6 +4,8 @@ import type {
   Ack,
   ClientToServerEvents,
   CreateRoomPayload,
+  GameAction,
+  GameEvent,
   GameOverView,
   JoinRoomPayload,
   RoomView,
@@ -49,6 +51,21 @@ function toJoinPayload(value: unknown): JoinRoomPayload {
   return payload;
 }
 
+const SIMPLE_ACTIONS = ['roll', 'buy', 'decline', 'end_turn', 'pay_fine', 'use_pass', 'bankrupt'] as const;
+const SPACE_ACTIONS = ['build', 'sell_building', 'mortgage', 'unmortgage'] as const;
+
+/** Turns whatever the browser sent into a known game action, or null. */
+export function toGameAction(value: unknown): GameAction | null {
+  if (!isRecord(value) || typeof value.type !== 'string') return null;
+  const simple = SIMPLE_ACTIONS.find((t) => t === value.type);
+  if (simple) return { type: simple };
+  const withSpace = SPACE_ACTIONS.find((t) => t === value.type);
+  if (withSpace && typeof value.space === 'number' && Number.isInteger(value.space) && value.space >= 0 && value.space < 40) {
+    return { type: withSpace, space: value.space };
+  }
+  return null;
+}
+
 /** Clients are untrusted: the ack may be missing or not a function. */
 function reply<T>(ack: unknown, response: Ack<T>): void {
   if (typeof ack === 'function') (ack as (res: Ack<T>) => void)(response);
@@ -90,9 +107,16 @@ export function attachSocketServer(httpServer: HttpServer, options: SocketOption
         });
     };
 
-    guard('connect', () => {
+    guard('connect', async () => {
       const current = rooms.connect(userId, socket.id);
-      if (current) void socket.join(channel(current.code));
+      if (!current) {
+        socket.emit('room:current', null);
+        return;
+      }
+      await socket.join(channel(current.code));
+      // The broadcast inside connect() went out before this socket joined the
+      // channel, so send the room (and game) to this socket directly.
+      socket.emit('room:current', rooms.getRoom(current.code) ?? current);
     });
 
     socket.on('room:create', (payload: unknown, ack: unknown) =>
@@ -133,6 +157,13 @@ export function attachSocketServer(httpServer: HttpServer, options: SocketOption
       guard('game:resign', () => reply(ack, rooms.resign(userId)), ack),
     );
 
+    socket.on('game:action', (payload: unknown, ack: unknown) =>
+      guard('game:action', () => {
+        const action = toGameAction(payload);
+        reply(ack, action ? rooms.gameAction(userId, action) : { ok: false, error: 'Unknown move.' });
+      }, ack),
+    );
+
     socket.on('disconnect', () => guard('disconnect', () => rooms.disconnect(userId, socket.id)));
   });
 
@@ -147,6 +178,9 @@ export function broadcastTo(io: GameServer) {
     },
     onGameOver: (result: GameOverView) => {
       io.to(channel(result.code)).emit('game:over', result);
+    },
+    onGameEvents: (code: string, events: GameEvent[]) => {
+      io.to(channel(code)).emit('game:events', { code, events });
     },
     onRoomClosed: (code: string) => {
       io.in(channel(code)).socketsLeave(channel(code));
