@@ -49,9 +49,4 @@ describe.skipIf(!live)('anon key against the live project', () => {
     const { error } = await anon.from('rooms').insert({ code: 'ANONXX' });
     expect(error?.code).toBe('42501');
   });
-
-  it('cannot use the admin report function', async () => {
-    const { error } = await anon.rpc('admin_profiles');
-    expect(error).not.toBeNull();
-  });
 });

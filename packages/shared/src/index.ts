@@ -1,7 +1,6 @@
 export type { Database, Json, Tables, TablesInsert, TablesUpdate } from './database.types';
 export type {
   AppDatabase,
-  AdminProfileRow,
   RoomSummaryRow,
   PlayerRoomPlaytimeRow,
   PlayerStatsRow,

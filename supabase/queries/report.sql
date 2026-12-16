@@ -10,8 +10,7 @@ select
   username,
   display_name,
   created_at    as signed_up,
-  last_login_at as last_login,
-  is_admin
+  last_login_at as last_login
 from public.profiles
 order by created_at desc;
 
@@ -57,6 +56,3 @@ select
 from public.player_room_playtime
 order by room_code, placement nulls last, username;
 
-
--- Make someone an admin (replace the username) ----------------------------------
--- update public.profiles set is_admin = true where username = 'YOUR_USERNAME';

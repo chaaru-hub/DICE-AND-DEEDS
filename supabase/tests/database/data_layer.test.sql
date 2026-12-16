@@ -10,7 +10,7 @@
 --   TSTFIN  finished an hour after it started; bob dropped for 20 minutes
 --   TSTPLA  playing for 30 minutes; bob dropped for 10 minutes
 --   TSTWAI  waiting room, carol only
---   users   alice_t, bob_t (TSTFIN, TSTPLA), carol_t (TSTWAI), admin_t (is_admin)
+--   users   alice_t, bob_t (TSTFIN, TSTPLA), carol_t (TSTWAI)
 -- now() is fixed for the whole transaction, so time-based results are exact.
 -- =============================================================================
 
@@ -28,7 +28,6 @@ create function dnd_tests.uid(name text) returns uuid language sql immutable as 
     when 'alice' then '7e570000-0000-4000-8000-00000000000a'
     when 'bob'   then '7e570000-0000-4000-8000-00000000000b'
     when 'carol' then '7e570000-0000-4000-8000-00000000000c'
-    when 'admin' then '7e570000-0000-4000-8000-00000000000d'
   end::uuid;
 $$;
 
@@ -79,7 +78,6 @@ declare
   a uuid := dnd_tests.uid('alice');
   b uuid := dnd_tests.uid('bob');
   c uuid := dnd_tests.uid('carol');
-  d uuid := dnd_tests.uid('admin');
   fin uuid := gen_random_uuid();
   pla uuid := gen_random_uuid();
   wai uuid := gen_random_uuid();
@@ -88,9 +86,7 @@ begin
   values
     ('00000000-0000-0000-0000-000000000000', a, 'authenticated', 'authenticated', 'alice@tests.invalid', '{"username":"alice_t"}', now(), now()),
     ('00000000-0000-0000-0000-000000000000', b, 'authenticated', 'authenticated', 'bob@tests.invalid',   '{"username":"bob_t"}',   now(), now()),
-    ('00000000-0000-0000-0000-000000000000', c, 'authenticated', 'authenticated', 'carol@tests.invalid', '{"username":"carol_t"}', now(), now()),
-    ('00000000-0000-0000-0000-000000000000', d, 'authenticated', 'authenticated', 'admin@tests.invalid', '{"username":"admin_t"}', now(), now());
-  update public.profiles set is_admin = true where id = d;
+    ('00000000-0000-0000-0000-000000000000', c, 'authenticated', 'authenticated', 'carol@tests.invalid', '{"username":"carol_t"}', now(), now());
 
   insert into public.rooms (id, code, host_id, status, created_at, started_at, ended_at, winner_id, end_reason)
   values
@@ -279,26 +275,22 @@ $$;
 create function dnd_tests.test_profiles_expose_only_public_columns() returns setof text
 language plpgsql as $$
 begin
-  return next is(dnd_tests.count_as('authenticated', 'carol', $q$ select username, display_name from public.profiles where username like '%\_t' $q$), 4::bigint,
+  return next is(dnd_tests.count_as('authenticated', 'carol', $q$ select username, display_name from public.profiles where username like '%\_t' $q$), 3::bigint,
     'signed-in users can read every username and display name');
   return next is(dnd_tests.try_as('authenticated', 'carol', $q$ select last_login_at from public.profiles $q$), '42501',
     'but not last login');
-  return next is(dnd_tests.try_as('authenticated', 'carol', $q$ select is_admin from public.profiles $q$), '42501',
-    'or the admin flag');
-  return next is(dnd_tests.try_as('authenticated', 'carol', $q$ select * from public.admin_profiles() $q$), '42501',
-    'admin_profiles() refuses a normal user');
+  return next is(dnd_tests.try_as('authenticated', 'carol', $q$ select created_at from public.profiles $q$), '42501',
+    'or sign-up time');
 end;
 $$;
 
-create function dnd_tests.test_admin_reads_everything() returns setof text
+create function dnd_tests.test_no_admin_portal_left() returns setof text
 language plpgsql as $$
 begin
-  return next is(dnd_tests.count_as('authenticated', 'admin', $q$ select 1 from public.rooms where code like 'TST%' $q$), 3::bigint,
-    'the admin sees every room');
-  return next is(dnd_tests.count_as('authenticated', 'admin', $q$ select 1 from public.player_sessions where room_id in (select id from public.rooms where code like 'TST%') $q$), 7::bigint,
-    'the admin sees every session');
-  return next is(dnd_tests.count_as('authenticated', 'admin', $q$ select 1 from public.admin_profiles() where username like '%\_t' $q$), 4::bigint,
-    'admin_profiles() works for the admin');
+  return next hasnt_column('public', 'profiles', 'is_admin', 'profiles has no is_admin flag');
+  return next ok(to_regprocedure('public.admin_profiles()') is null, 'admin_profiles() is gone');
+  return next ok(to_regprocedure('public.is_admin()') is null, 'is_admin() is gone');
+  return next ok(to_regprocedure('private.is_admin()') is null, 'private.is_admin() is gone');
 end;
 $$;
 
@@ -332,7 +324,7 @@ declare
     $q$ delete from public.player_sessions $q$,
     $q$ insert into public.profiles (id, username) values (gen_random_uuid(), 'sneaky') $q$,
     $q$ delete from public.profiles $q$,
-    $q$ update public.profiles set is_admin = true where id = auth.uid() $q$,
+    $q$ update public.profiles set created_at = now() where id = auth.uid() $q$,
     $q$ update public.profiles set last_login_at = now() where id = auth.uid() $q$
   ];
 begin

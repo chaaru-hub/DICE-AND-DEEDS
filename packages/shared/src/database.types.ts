@@ -62,7 +62,6 @@ export type Database = {
           created_at: string
           display_name: string | null
           id: string
-          is_admin: boolean
           last_login_at: string | null
           username: string
         }
@@ -71,7 +70,6 @@ export type Database = {
           created_at?: string
           display_name?: string | null
           id: string
-          is_admin?: boolean
           last_login_at?: string | null
           username: string
         }
@@ -79,7 +77,6 @@ export type Database = {
           created_at?: string
           display_name?: string | null
           id?: string
-          is_admin?: boolean
           last_login_at?: string | null
           username?: string
         }
@@ -309,17 +306,6 @@ export type Database = {
       }
     }
     Functions: {
-      admin_profiles: {
-        Args: Record<PropertyKey, never>
-        Returns: {
-          created_at: string
-          display_name: string
-          id: string
-          is_admin: boolean
-          last_login_at: string
-          username: string
-        }[]
-      }
       end_game: {
         Args: {
           p_reason: string
@@ -329,7 +315,6 @@ export type Database = {
         }
         Returns: undefined
       }
-      is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
     }
     Enums: {
       [_ in never]: never

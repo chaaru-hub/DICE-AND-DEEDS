@@ -1,8 +1,7 @@
 @import 'tailwindcss';
 
 /*
- * Dice and Deeds palette: a games-table green for actions and focus, and a
- * deed-card gold kept for one thing only, the winner.
+ * Dice and Deeds palette: a games-table green for actions and focus.
  */
 @theme {
   --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
@@ -15,9 +14,6 @@
   --color-felt: #1f6f54;
   --color-felt-strong: #175841;
   --color-felt-soft: #e3efe9;
-  --color-deed: #8a6a0f;
-  --color-deed-edge: #e3b341;
-  --color-deed-soft: #fbf3d9;
   --color-danger: #a33a2b;
 }
 

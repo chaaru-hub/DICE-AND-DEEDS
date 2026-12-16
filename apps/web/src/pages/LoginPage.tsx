@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
-import { Button, inputClass, Notice } from '../admin/ui';
+import { Button, inputClass, Notice } from '../components/ui';
 import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../lib/supabase';
 

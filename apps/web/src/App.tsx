@@ -1,8 +1,6 @@
 import { Link, Navigate, Route, Routes } from 'react-router';
-import { AdminPage } from './admin/AdminPage';
-import type { AdminData } from './admin/dataSource';
-import { Button, Notice } from './admin/ui';
 import { useAuth } from './auth/AuthProvider';
+import { Button, Loading, Notice } from './components/ui';
 import { configError } from './lib/supabase';
 import { LoginPage } from './pages/LoginPage';
 
@@ -30,19 +28,17 @@ function Header() {
 
 function Home() {
   const auth = useAuth();
+  if (auth.status === 'loading') return <Loading what="your account" />;
   if (auth.status === 'signed-out') return <Navigate to="/login" replace />;
   return (
     <div className="max-w-xl pt-6">
       <h1 className="text-2xl font-semibold tracking-tight">Welcome{auth.username ? `, ${auth.username}` : ''}</h1>
-      <p className="mt-2 text-ink-soft">The game board lives here once it is built. Admins can see every game in the report.</p>
-      <Link to="/admin" className="mt-4 inline-block font-medium text-felt underline underline-offset-4">
-        Open the admin report
-      </Link>
+      <p className="mt-2 text-ink-soft">The game board will live here once it is built.</p>
     </div>
   );
 }
 
-export function App({ adminData }: { adminData: AdminData }) {
+export function App() {
   return (
     <div className="min-h-screen">
       <Header />
@@ -55,7 +51,6 @@ export function App({ adminData }: { adminData: AdminData }) {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<LoginPage />} />
-            <Route path="/admin" element={<AdminPage data={adminData} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         )}

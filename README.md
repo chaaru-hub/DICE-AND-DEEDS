@@ -6,14 +6,14 @@ game records.
 
 ```
 apps/server        game server: rooms, sessions, results -> Supabase (service role)
-apps/web           web app: sign in, /admin report (anon key + Row Level Security)
+apps/web           web app: sign in (anon key + Row Level Security)
 packages/shared    generated Supabase types, domain values, Socket.io contract
 supabase/
   migrations/      schema, RLS, end_game(), report views
   seed.sql         5 demo players, 4 rooms (safe to re-run)
   seed_cleanup.sql removes only the demo data
   tests/database/  pgTAP tests
-  queries/         report queries for the SQL editor
+  queries/         reports for the SQL editor: profiles, rooms, play time
 ```
 
 ## Set up
@@ -36,13 +36,11 @@ to where the web app runs (e.g. `http://localhost:5173`) and add
 `http://localhost:5173/login` to the redirect URLs, so the confirmation email
 link comes back to the app.
 
-### Becoming an admin
+### Seeing the game records
 
-Sign up in the web app, confirm your email, then in the SQL editor:
-
-```sql
-update public.profiles set is_admin = true where username = 'YOUR_USERNAME';
-```
+There is no admin page. Paste the queries in `supabase/queries/report.sql`
+into the Supabase SQL editor to list profiles, rooms with winner and duration,
+and each player's play time.
 
 ## Tests
 

@@ -10,7 +10,7 @@
 -- already exists. It never changes or deletes other data.
 --
 -- The fake accounts get random passwords that are not stored anywhere, so
--- nobody can sign in as them. None of them is an admin.
+-- nobody can sign in as them.
 -- All fake emails end in @seed.diceanddeeds.test (see seed_cleanup.sql).
 -- =============================================================================
 

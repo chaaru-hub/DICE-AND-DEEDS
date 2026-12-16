@@ -22,33 +22,6 @@ export function Button({
   );
 }
 
-const statusLook: Record<string, string> = {
-  waiting: 'border border-line text-ink-soft',
-  playing: 'bg-felt-soft text-felt-strong',
-  finished: 'bg-ink/[0.06] text-ink',
-  abandoned: 'text-ink-soft/80 line-through decoration-ink-soft/40',
-};
-
-export function StatusChip({ status }: { status: string | null }) {
-  if (!status) return null;
-  return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${statusLook[status] ?? ''}`}>
-      {status === 'playing' && <span aria-hidden className="size-1.5 rounded-full bg-felt" />}
-      {status}
-    </span>
-  );
-}
-
-/** The winner, drawn like the corner of a property deed. */
-export function WinnerDeed({ name }: { name: string | null }) {
-  if (!name) return <span className="text-ink-soft/60">None</span>;
-  return (
-    <span className="inline-flex items-center rounded-r-md border-l-[3px] border-deed-edge bg-deed-soft py-0.5 pr-2.5 pl-2 text-xs font-semibold text-deed">
-      {name}
-    </span>
-  );
-}
-
 export function Notice({ title, children, tone = 'neutral' }: { title: string; children?: ReactNode; tone?: 'neutral' | 'danger' }) {
   return (
     <div
