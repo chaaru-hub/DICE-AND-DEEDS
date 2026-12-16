@@ -58,7 +58,7 @@ export function DiceRoller() {
     scene.add(floor);
 
     const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 80);
-    camera.position.set(0, 3.1, 5.1);
+    camera.position.set(0, 2.7, 4.4);
     camera.lookAt(0, 0.35, 0);
 
     const dice = [buildSmoothDie('#F2545B', '#FFFFFF'), buildSmoothDie('#FFFFFF', '#14161A')];
@@ -169,26 +169,26 @@ export function DiceRoller() {
 
   const total = values[0] + values[1];
   return (
-    <div className="relative rounded-3xl bg-surface/90 p-5 shadow-xl backdrop-blur">
+    <div className="relative rounded-[2rem] bg-surface/90 p-7 shadow-2xl backdrop-blur">
       <div aria-hidden className="mb-2 flex h-1.5 overflow-hidden rounded-full">
         {['#7B5CFF', '#3A86FF', '#1FB5A6', '#FFC60A', '#FF9F1C', '#F2545B', '#E83E8C', '#14161A'].map((c) => (
           <span key={c} className="flex-1" style={{ background: c }} />
         ))}
       </div>
       {failed ? (
-        <div className="flex h-56 items-center justify-center font-display text-6xl font-bold">
+        <div className="flex h-96 items-center justify-center font-display text-7xl font-bold">
           {values[0]} · {values[1]}
         </div>
       ) : (
-        <canvas ref={canvasRef} className="block h-56 w-full" aria-hidden />
+        <canvas ref={canvasRef} className="block h-96 w-full" aria-hidden />
       )}
       <div className="mt-1 flex items-center justify-center gap-3">
-        <p aria-live="polite" className="font-display min-w-36 text-right text-lg font-bold">
+        <p aria-live="polite" className="font-display min-w-48 text-right text-2xl font-bold">
           {rolling ? 'Rolling…' : `You rolled ${total}${values[0] === values[1] ? ', doubles!' : ''}`}
         </p>
         <Button
           variant="dark"
-          className="h-9"
+          className="h-12 px-6 text-base"
           disabled={rolling}
           onClick={() => (failed ? setValues([1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]) : rollRef.current?.())}
         >

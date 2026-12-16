@@ -26,8 +26,8 @@ const HOMES: [number, number, number][] = [
   [-0.52, 0.12, 0], // Cone: left edge
   [-0.3, -0.43, 0], // Capsule: under the buttons
   [0.53, 0.3, -1], // Tower: right edge
-  [0.02, -0.44, -1], // Gem: bottom middle
-  [0.36, -0.44, 0], // Ring: under the dice card
+  [0.13, -0.47, -1], // Gem: bottom, between the text and the card
+  [0.5, -0.36, 0], // Ring: bottom right edge
   [-0.5, -0.4, -1], // Blocks: bottom left
 ];
 
@@ -90,16 +90,16 @@ export function FloatingPieces() {
     PAWNS.forEach((shape, i) => {
       const [c, a] = PAWN_COLORS[shape];
       const [hx, hy, d] = HOMES[i] ?? [0, 0, 0];
-      add(buildPawn(shape, c, a), [hx, hy], d, 1.05, i);
+      add(buildPawn(shape, c, a), [hx, hy], d, 1.6, i);
     });
-    add(deckCard('Lucky Draw', '#FF9F1C', '#14161A', 'luck'), [-0.55, -0.14], -1, 0.62, 8);
-    add(deckCard('City Fund', '#14161A', '#FFFFFF', 'fund'), [0.56, -0.02], -2, 0.62, 9);
+    add(deckCard('Lucky Draw', '#FF9F1C', '#14161A', 'luck'), [-0.55, -0.14], -1, 0.95, 8);
+    add(deckCard('City Fund', '#14161A', '#FFFFFF', 'fund'), [0.56, -0.02], -2, 0.95, 9);
     const house = buildBuilding(2, '#3A86FF', false);
-    if (house) add(house, [0.15, 0.4], -6, 1.2, 10);
+    if (house) add(house, [-0.06, 0.45], -9, 1.8, 10);
     const hotel = buildBuilding(5, '#E83E8C', false);
-    if (hotel) add(hotel, [-0.14, -0.46], -6, 1.2, 11);
+    if (hotel) add(hotel, [0.0, -0.48], -9, 1.8, 11);
     const villa = buildBuilding(3, '#1FB5A6', false);
-    if (villa) add(villa, [0.2, -0.47], -5, 1.1, 12);
+    if (villa) add(villa, [0.32, -0.49], -7, 1.7, 12);
 
     let halfW = 8;
     let halfH = 5;

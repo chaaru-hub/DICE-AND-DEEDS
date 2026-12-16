@@ -60,7 +60,7 @@ export function Landing() {
       <div className="relative flex min-h-svh flex-col">
       <FloatingPieces />
       {/* Nav */}
-      <header className="relative z-10 mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4 sm:px-8">
+      <header className="relative z-10 mx-auto flex h-20 w-full max-w-7xl items-center justify-between px-4 text-base sm:px-8">
         <Brand />
         <nav aria-label="Main" className="flex items-center gap-5 text-sm">
           <a href="#how" className="hidden hover:underline sm:inline">
@@ -82,20 +82,22 @@ export function Landing() {
       </header>
 
       {/* Hero */}
-      <section className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 content-center items-center gap-10 px-4 py-10 sm:px-8 lg:grid-cols-[1fr_440px]">
+      <section className="relative z-10 mx-auto grid w-full max-w-7xl flex-1 content-center items-center gap-12 px-4 py-10 sm:px-8 lg:grid-cols-[1fr_600px]">
         <div>
-          <Pill>2 TO 8 PLAYERS · ONLINE · 3D BOARD</Pill>
-          <h1 className="font-display mt-5 text-6xl leading-[0.95] font-bold sm:text-7xl">
+          <Pill className="px-4 py-1.5 text-sm">2 TO 8 PLAYERS · ONLINE · 3D BOARD</Pill>
+          <h1 className="font-display mt-6 text-7xl leading-[0.92] font-bold sm:text-8xl xl:text-9xl">
             Roll. Buy. <span className="block">Build.</span>
           </h1>
-          <p className="mt-5 max-w-md text-ink-soft">
+          <p className="mt-7 max-w-xl text-xl leading-relaxed text-ink-soft">
             Dice and Deeds is an original city-trading game across India. Buy cities from Surat to Mumbai, build houses and hotels, and outlast your rivals.
           </p>
-          <div className="mt-7 flex flex-wrap gap-3">
-            <Button variant="primary" onClick={() => navigate('/login')}>
+          <div className="mt-9 flex flex-wrap gap-4">
+            <Button variant="primary" className="h-14 px-8 text-lg" onClick={() => navigate('/login')}>
               Create a room
             </Button>
-            <Button onClick={() => document.getElementById('cta-code')?.focus()}>Join with a code</Button>
+            <Button className="h-14 px-8 text-lg" onClick={() => document.getElementById('cta-code')?.focus()}>
+              Join with a code
+            </Button>
           </div>
         </div>
         <DiceRoller />
