@@ -39,8 +39,15 @@ function renderAt(url: string, auth: AuthState) {
 }
 
 describe('App routes', () => {
-  it('sends a signed-out visitor to sign in', () => {
+  it('shows a signed-out visitor the intro page', () => {
     renderAt('/', signedOut);
+    expect(screen.getByRole('heading', { name: 'Roll. Buy. Build.' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '22 cities, 8 colour groups' })).toBeInTheDocument();
+    expect(screen.getByText('Bhopal, Indore, Nagpur')).toBeInTheDocument();
+  });
+
+  it('the log-in page', () => {
+    renderAt('/login', signedOut);
     expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Log in' })).toHaveAttribute('aria-selected', 'true');
   });

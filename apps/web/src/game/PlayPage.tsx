@@ -17,6 +17,7 @@ import {
 } from '@dnd/shared';
 import { useAuth } from '../auth/AuthProvider';
 import { Avatar, Brand, Button, ColorBar, Loading, Notice, Pill, Segmented, Toggle, inputClass } from '../components/ui';
+import { clearSavedJoinCode, savedJoinCode } from '../pages/Landing';
 import { GameScreen } from './GameScreen';
 import { BoardPicture, usePawnPictures } from './Pictures';
 import { PAWN_COLORS } from './scene/snapshots';
@@ -139,7 +140,8 @@ function Shell({ children, right }: { children: ReactNode; right?: ReactNode }) 
 function Lobby({ client, pawn, setPawn, onStart }: { client: GameClient; pawn: PawnShape; setPawn: (p: PawnShape) => void; onStart: (maxPlayers: number) => void }) {
   const pics = usePawnPictures();
   const [maxPlayers, setMaxPlayers] = useState(4);
-  const [code, setCode] = useState('');
+  // A code typed on the intro page before signing in.
+  const [code, setCode] = useState(savedJoinCode);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -149,6 +151,7 @@ function Lobby({ client, pawn, setPawn, onStart }: { client: GameClient; pawn: P
     setError(null);
     const res = await client.joinRoom(code, pawn);
     setBusy(false);
+    clearSavedJoinCode(); // used once
     if (!res.ok) setError(res.error);
   };
 
@@ -223,7 +226,10 @@ function Lobby({ client, pawn, setPawn, onStart }: { client: GameClient; pawn: P
           <input
             id="code"
             value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6))}
+            onChange={(e) => {
+              clearSavedJoinCode();
+              setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6));
+            }}
             placeholder="A B C D E F"
             autoComplete="off"
             className={`${inputClass} mt-2 h-12 text-lg font-semibold tracking-[0.35em]`}

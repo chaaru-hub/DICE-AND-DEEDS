@@ -4,12 +4,13 @@ import { Loading, Notice } from './components/ui';
 import { BoardPreview } from './game/BoardPreview';
 import { PlayPage } from './game/PlayPage';
 import { configError } from './lib/supabase';
+import { Landing } from './pages/Landing';
 import { LoginPage } from './pages/LoginPage';
 
 function Home() {
   const auth = useAuth();
   if (auth.status === 'loading') return <Loading what="your account" />;
-  if (auth.status === 'signed-out') return <Navigate to="/login" replace />;
+  if (auth.status === 'signed-out') return <Landing />;
   return <PlayPage />;
 }
 
