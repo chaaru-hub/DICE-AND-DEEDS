@@ -2,8 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { GROUPS, PAWNS, groupMembers, type GroupId } from '@dnd/shared';
 import { Brand, Button, ColorBar, Pill } from '../components/ui';
-import { usePawnPictures } from '../game/Pictures';
-import { PAWN_COLORS } from '../game/scene/snapshots';
+import { SpinningPawn } from '../game/SpinningPawn';
 import { DiceRoller } from './DiceRoller';
 import { FloatingPieces } from './FloatingPieces';
 
@@ -46,7 +45,6 @@ const STEPS: { n: string; color: string; title: string; text: string }[] = [
 
 export function Landing() {
   const navigate = useNavigate();
-  const pics = usePawnPictures();
   const [code, setCode] = useState('');
   // The top section: the dice are thrown across all of it.
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
@@ -173,9 +171,9 @@ export function Landing() {
       {/* Pawns */}
       <Section id="pawns" title="Pick your pawn">
         <ul className="grid grid-cols-4 gap-3 sm:grid-cols-8">
-          {PAWNS.map((p) => (
+          {PAWNS.map((p, i) => (
             <li key={p} className="flex flex-col items-center rounded-xl border border-line bg-surface px-2 pt-3 pb-2">
-              {pics[p] ? <img src={pics[p]} alt="" className="size-20 object-contain" /> : <span aria-hidden className="m-5 size-10 rounded-full" style={{ background: PAWN_COLORS[p][0] }} />}
+              <SpinningPawn shape={p} index={i} className="size-20" />
               <span className="mt-1 text-xs font-semibold">{p}</span>
             </li>
           ))}

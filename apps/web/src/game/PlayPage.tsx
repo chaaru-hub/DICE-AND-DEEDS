@@ -19,8 +19,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { Avatar, Brand, Button, ColorBar, Loading, Notice, Pill, Segmented, Toggle, inputClass } from '../components/ui';
 import { clearSavedJoinCode, savedJoinCode } from '../pages/Landing';
 import { GameScreen } from './GameScreen';
-import { BoardPicture, usePawnPictures } from './Pictures';
-import { PAWN_COLORS } from './scene/snapshots';
+import { BoardPicture } from './Pictures';
+import { SpinningPawn } from './SpinningPawn';
 import { useGame, type GameClient } from './useGame';
 
 const PLAYER_COUNTS = Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => i + MIN_PLAYERS);
@@ -138,7 +138,6 @@ function Shell({ children, right }: { children: ReactNode; right?: ReactNode }) 
 // ---------------------------------------------------------------------------
 
 function Lobby({ client, pawn, setPawn, onStart }: { client: GameClient; pawn: PawnShape; setPawn: (p: PawnShape) => void; onStart: (maxPlayers: number) => void }) {
-  const pics = usePawnPictures();
   const [maxPlayers, setMaxPlayers] = useState(4);
   // A code typed on the intro page before signing in.
   const [code, setCode] = useState(savedJoinCode);
@@ -178,7 +177,7 @@ function Lobby({ client, pawn, setPawn, onStart }: { client: GameClient; pawn: P
           </p>
         </div>
         <div role="radiogroup" aria-label="Your pawn" className="mt-3 grid grid-cols-4 gap-3 sm:grid-cols-8">
-          {PAWNS.map((p) => (
+          {PAWNS.map((p, i) => (
             <button
               key={p}
               type="button"
@@ -187,11 +186,7 @@ function Lobby({ client, pawn, setPawn, onStart }: { client: GameClient; pawn: P
               onClick={() => setPawn(p)}
               className={`flex flex-col items-center rounded-xl border bg-surface px-2 pt-3 pb-2 transition-colors ${pawn === p ? 'border-ink ring-2 ring-ink' : 'border-line hover:border-ink/30'}`}
             >
-              {pics[p] ? (
-                <img src={pics[p]} alt="" className="size-20 object-contain" />
-              ) : (
-                <span aria-hidden className="m-5 size-10 rounded-full" style={{ background: PAWN_COLORS[p][0] }} />
-              )}
+              <SpinningPawn shape={p} index={i} className="size-20" />
               <span className="mt-1 text-xs font-semibold">{p}</span>
             </button>
           ))}
