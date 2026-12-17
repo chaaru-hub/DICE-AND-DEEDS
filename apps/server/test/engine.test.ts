@@ -36,6 +36,8 @@ function act(state: GameState, playerId: string, action: GameAction, rng: Rng = 
   return result;
 }
 
+const actOnce = act;
+
 function refused(state: GameState, playerId: string, action: GameAction, rng: Rng = noRng): string {
   const result = applyAction(state, playerId, action, rng);
   if (result.ok) throw new Error('expected the move to be refused');
@@ -392,11 +394,56 @@ describe('PAUSE', () => {
   });
 });
 
+describe('drawing a card', () => {
+  function onStack(): GameState {
+    const s = game([A, B, C]);
+    s.decks.luck = ['luck-1', 'luck-2'];
+    return s;
+  }
+
+  it('landing on a stack waits for the player to draw', () => {
+    const landed = actOnce(onStack(), A, { type: 'roll' }, dice([1, 1])); // START -> 2 Lucky Draw
+    expect(landed.state.phase).toBe('draw');
+    expect(landed.state.drawFrom).toBe('luck');
+    expect(landed.events).toContainEqual({ type: 'draw_due', playerId: A, deck: 'luck' });
+    expect(landed.events.some((e) => e.type === 'card')).toBe(false);
+    expect(cash(landed.state, A)).toBe(STARTING_CASH);
+    expect(refused(landed.state, A, { type: 'end_turn' })).toMatch(/Finish your move/);
+    expect(refused(landed.state, A, { type: 'roll' })).toMatch(/cannot roll/);
+    expect(refused(landed.state, B, { type: 'draw_card' })).toMatch(/not your turn/);
+  });
+
+  it('drawing carries out the card at once, then the turn goes on', () => {
+    const landed = actOnce(onStack(), A, { type: 'roll' }, dice([1, 1]));
+    const { state, events } = actOnce(landed.state, A, { type: 'draw_card' });
+    expect(events).toContainEqual({ type: 'card', playerId: A, cardId: 'luck-1' });
+    expect(cash(state, A)).toBe(STARTING_CASH + 500);
+    expect(state.drawFrom).toBeNull();
+    expect(state.phase).toBe('roll'); // rolled doubles, so another roll
+    expect(refused(state, A, { type: 'draw_card' })).toMatch(/no card to draw/);
+  });
+
+  it('the turn timer draws for an absent player', () => {
+    const onIt = actOnce(onStack(), A, { type: 'roll' }, dice([1, 1])); // START -> 2 Lucky Draw
+    const r = autoAct(onIt.state, noRng);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.events).toContainEqual({ type: 'card', playerId: A, cardId: 'luck-1' });
+    expect(cash(r.state, A)).toBe(STARTING_CASH + 500);
+  });
+});
+
 describe('cards', () => {
   function onCard(deck: 'luck' | 'fund', cardId: string): GameState {
     const s = game([A, B, C]);
     s.decks[deck] = [cardId];
     return s;
+  }
+  // Here the player draws as soon as they land on a stack.
+  function act(state: GameState, playerId: string, action: GameAction, rng: Rng = noRng): { state: GameState; events: GameEvent[] } {
+    const r = actOnce(state, playerId, action, rng);
+    if (action.type !== 'roll' || r.state.phase !== 'draw') return r;
+    const d = actOnce(r.state, playerId, { type: 'draw_card' });
+    return { state: d.state, events: [...r.events, ...d.events] };
   }
 
   it('collect and pay', () => {

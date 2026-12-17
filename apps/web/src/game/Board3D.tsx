@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { GameView } from '@dnd/shared';
+import type { DeckId, GameView } from '@dnd/shared';
 import type { LoggedEvent } from './useGame';
 import { BoardScene, type CameraView } from './scene/BoardScene';
 
@@ -10,14 +10,25 @@ interface Props {
   /** Each change turns the board by this many steps (negative = left). */
   turn?: number;
   onSpaceClick: (index: number) => void;
+  /** The stack to draw from now, lit up on the board. */
+  drawFrom?: DeckId | null;
+  /** True when this viewer is the one who draws (the stack is then clickable). */
+  canDraw?: boolean;
+  onDeckClick?: (deck: DeckId) => void;
+  /** Called if this browser cannot show the 3D board. */
+  onUnavailable?: () => void;
 }
 
 /** The 3D board. Drag to turn it, scroll to zoom, click a space to see its deed. */
-export function Board3D({ game, latest, view, turn = 0, onSpaceClick }: Props) {
+export function Board3D({ game, latest, view, turn = 0, onSpaceClick, drawFrom = null, canDraw = false, onDeckClick, onUnavailable }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef<BoardScene | null>(null);
   const clickRef = useRef(onSpaceClick);
   clickRef.current = onSpaceClick;
+  const deckRef = useRef(onDeckClick);
+  deckRef.current = onDeckClick;
+  const failRef = useRef(onUnavailable);
+  failRef.current = onUnavailable;
   const played = useRef(0);
   const turned = useRef(turn);
   const [failed, setFailed] = useState(false);
@@ -27,8 +38,10 @@ export function Board3D({ game, latest, view, turn = 0, onSpaceClick }: Props) {
     if (!canvas) return;
     try {
       sceneRef.current = new BoardScene(canvas, (i) => clickRef.current(i));
+      sceneRef.current.onDeckClick = (deck) => deckRef.current?.(deck);
     } catch {
       setFailed(true);
+      failRef.current?.();
     }
     return () => {
       sceneRef.current?.dispose();
@@ -51,6 +64,10 @@ export function Board3D({ game, latest, view, turn = 0, onSpaceClick }: Props) {
   useEffect(() => {
     sceneRef.current?.setView(view);
   }, [view]);
+
+  useEffect(() => {
+    sceneRef.current?.setDrawable(drawFrom, canDraw);
+  }, [drawFrom, canDraw]);
 
   useEffect(() => {
     const steps = turn - turned.current;

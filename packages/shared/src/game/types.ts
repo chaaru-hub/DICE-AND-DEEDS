@@ -26,11 +26,12 @@ export interface PropertyState {
  * roll  - the current player must roll (or, in PAUSE, pay / use a pass first)
  * buy   - the current player landed on an unowned property: buy or decline
  * rent  - the current player landed on someone else's property: pay the rent
+ * draw  - the current player landed on Lucky Draw or City Fund: draw the card
  * debt  - the current player owes more than they have: raise cash or go bankrupt
  * end   - the current player may build or mortgage, then end the turn
  * over  - the game has ended
  */
-export type TurnPhase = 'roll' | 'buy' | 'rent' | 'debt' | 'end' | 'over';
+export type TurnPhase = 'roll' | 'buy' | 'rent' | 'draw' | 'debt' | 'end' | 'over';
 
 /** Rent the current player has to pay before carrying on. */
 export interface RentDue {
@@ -61,6 +62,8 @@ export interface GameState {
   debt: Debt | null;
   /** Set while the phase is "rent". */
   rentDue: RentDue | null;
+  /** The deck to draw from while the phase is "draw". */
+  drawFrom: DeckId | null;
   /** Steps still to move once a debt is paid (the forced PAUSE fine). */
   pendingMove: number | null;
   housesLeft: number;
@@ -81,6 +84,7 @@ export type GameAction =
   | { type: 'buy' }
   | { type: 'decline' }
   | { type: 'pay_rent' }
+  | { type: 'draw_card' }
   | { type: 'end_turn' }
   | { type: 'pay_fine' }
   | { type: 'use_pass' }
@@ -108,6 +112,7 @@ export type GameEvent =
   | { type: 'unmortgaged'; playerId: string; space: number; amount: number }
   | { type: 'owes'; playerId: string; amount: number; to: string | null }
   | { type: 'rent_due'; playerId: string; to: string; amount: number; space: number }
+  | { type: 'draw_due'; playerId: string; deck: DeckId }
   | { type: 'bankrupt'; playerId: string; creditor: string | null }
   | { type: 'game_over'; winner: string | null };
 

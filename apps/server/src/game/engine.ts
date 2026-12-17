@@ -110,6 +110,7 @@ export function newGame(players: readonly NewPlayer[], rng: Rng, options: GameOp
     dice: null,
     debt: null,
     rentDue: null,
+    drawFrom: null,
     pendingMove: null,
     housesLeft: HOUSE_LIMIT,
     hotelsLeft: HOTEL_LIMIT,
@@ -289,7 +290,10 @@ function land(ctx: Ctx, playerId: string, rentMultiplier = 1): void {
       return;
     case 'luck':
     case 'fund':
-      drawCard(ctx, playerId, space.kind);
+      // The player draws it themselves by clicking the stack on the board.
+      ctx.s.drawFrom = space.kind;
+      ctx.s.phase = 'draw';
+      ctx.ev.push({ type: 'draw_due', playerId, deck: space.kind });
       return;
     default: {
       const st = prop(ctx.s, space.index);
@@ -386,7 +390,7 @@ function applyCard(ctx: Ctx, playerId: string, card: Card): void {
 /** After a roll (and anything it led to) is resolved: roll again on doubles, or finish the turn. */
 function settleTurn(ctx: Ctx): void {
   const s = ctx.s;
-  if (s.phase === 'buy' || s.phase === 'rent' || s.phase === 'debt' || s.phase === 'over') return;
+  if (s.phase === 'buy' || s.phase === 'rent' || s.phase === 'draw' || s.phase === 'debt' || s.phase === 'over') return;
   const p = player(s, s.current);
   const doubles = s.dice !== null && s.dice[0] === s.dice[1];
   s.phase = doubles && s.doubles > 0 && !p.inPause ? 'roll' : 'end';
@@ -416,6 +420,7 @@ function nextTurn(ctx: Ctx): void {
   s.doubles = 0;
   s.debt = null;
   s.rentDue = null;
+  s.drawFrom = null;
   s.pendingMove = null;
   s.turn += 1;
   ctx.ev.push({ type: 'turn', playerId: s.current });
@@ -583,6 +588,17 @@ function doPayRent(ctx: Ctx, playerId: string): void {
   settleTurn(ctx);
 }
 
+/** Draws the card and carries out what it says. */
+function doDrawCard(ctx: Ctx, playerId: string): void {
+  const s = ctx.s;
+  const deck = s.drawFrom;
+  if (s.phase !== 'draw' || !deck) return refuse('There is no card to draw right now.');
+  s.drawFrom = null;
+  s.phase = 'end';
+  drawCard(ctx, playerId, deck);
+  settleTurn(ctx);
+}
+
 function doDecline(ctx: Ctx, playerId: string): void {
   const s = ctx.s;
   if (s.phase !== 'buy') refuse('There is nothing to decline right now.');
@@ -726,6 +742,8 @@ export function applyAction(state: GameState, playerId: string, action: GameActi
         return doDecline(ctx, playerId);
       case 'pay_rent':
         return doPayRent(ctx, playerId);
+      case 'draw_card':
+        return doDrawCard(ctx, playerId);
       case 'end_turn':
         if (ctx.s.phase !== 'end') refuse('Finish your move first.');
         return nextTurn(ctx);
@@ -779,6 +797,8 @@ export function autoAct(state: GameState, rng: Rng): EngineResult {
       return applyAction(state, id, { type: 'decline' }, rng);
     case 'rent':
       return applyAction(state, id, { type: 'pay_rent' }, rng);
+    case 'draw':
+      return applyAction(state, id, { type: 'draw_card' }, rng);
     case 'end':
       return applyAction(state, id, { type: 'end_turn' }, rng);
     case 'debt':

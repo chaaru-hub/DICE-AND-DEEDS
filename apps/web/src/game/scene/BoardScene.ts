@@ -9,7 +9,10 @@ import {
   PAWNS,
   SEAT_COLORS,
   SPACES,
+  DECK_NAMES,
+  cardById,
   isOwnable,
+  type DeckId,
   type GameEvent,
   type GameView,
   type PawnShape,
@@ -21,9 +24,69 @@ const PAWN_SCALE = 0.3;
 const HOP_MS = 150;
 const DIRECT_MS = 700;
 const DICE_MS = 1100;
+/** A drawn card: lifted off its stack, turned over, floated over the board, then put away. */
+const CARD_LIFT_MS = 450;
+const CARD_TO_VIEW_MS = 750;
+const CARD_HOLD_MS = 2600;
+const CARD_AWAY_MS = 450;
+const CARD_MS = CARD_LIFT_MS + CARD_TO_VIEW_MS + CARD_HOLD_MS + CARD_AWAY_MS;
+const DECK_TOP_Y = 0.015 + 8 * 0.032 + 0.03;
+
+const DECK_STYLE: Record<DeckId, { bg: string; fg: string; key: 'luck' | 'fund' }> = {
+  luck: { bg: '#FF9F1C', fg: '#14161A', key: 'luck' },
+  fund: { bg: '#14161A', fg: '#FFFFFF', key: 'fund' },
+};
+
+/** The face of a drawn card: which deck, then what it says, in large type. */
+function cardFace(cardId: string): HTMLCanvasElement {
+  const card = cardById(cardId);
+  const { bg, fg } = DECK_STYLE[card.deck];
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 666;
+  const x = c.getContext('2d');
+  if (!x) return c;
+  x.fillStyle = bg;
+  x.fillRect(0, 0, c.width, c.height);
+  x.strokeStyle = fg;
+  x.globalAlpha = 0.35;
+  x.lineWidth = 4;
+  x.strokeRect(28, 28, c.width - 56, c.height - 56);
+  x.globalAlpha = 1;
+  x.fillStyle = fg;
+  x.font = '700 40px "Space Grotesk",Inter,sans-serif';
+  x.textBaseline = 'top';
+  x.fillText(DECK_NAMES[card.deck].toUpperCase(), 64, 66);
+  // The card's text, wrapped to fit, as large as it can be.
+  const maxW = c.width - 128;
+  let size = 64;
+  let lines: string[] = [];
+  for (; size >= 34; size -= 4) {
+    x.font = `700 ${size}px "Space Grotesk",Inter,sans-serif`;
+    lines = [];
+    let line = '';
+    for (const word of card.text.split(/\s+/)) {
+      const next = line ? `${line} ${word}` : word;
+      if (x.measureText(next).width > maxW && line) {
+        lines.push(line);
+        line = word;
+      } else line = next;
+    }
+    if (line) lines.push(line);
+    if (lines.length * size * 1.18 <= c.height - 240) break;
+  }
+  const top = 150 + (c.height - 240 - lines.length * size * 1.18) / 2;
+  lines.forEach((l, i) => x.fillText(l, 64, top + i * size * 1.18));
+  x.globalAlpha = 0.7;
+  x.font = '500 26px Inter,sans-serif';
+  x.fillText('Dice and Deeds', 64, c.height - 92);
+  x.globalAlpha = 1;
+  return c;
+}
 
 type Anim =
   | { kind: 'dice'; values: [number, number] }
+  | { kind: 'card'; cardId: string }
   | { kind: 'move'; playerId: string; from: number; to: number; direct: boolean };
 
 interface PawnInfo {
@@ -104,6 +167,12 @@ export class BoardScene {
   private view: CameraView = 'angled';
   private lastFrame = 0;
   private readonly raycaster = new THREE.Raycaster();
+  private readonly decks = {} as Record<DeckId, THREE.Group>;
+  private readonly glows = {} as Record<DeckId, THREE.Mesh>;
+  /** The stack the current player has to draw from, and whether this viewer may click it. */
+  private drawable: { deck: DeckId; clickable: boolean } | null = null;
+  /** Called when the viewer clicks a stack they may draw from. */
+  onDeckClick: ((deck: DeckId) => void) | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -186,6 +255,18 @@ export class BoardScene {
       g.position.set(cx, 0, cz);
       g.rotation.y = rot;
       s.add(g);
+      this.decks[key] = g;
+      // A soft glow under the stack, shown when it is time to draw from it.
+      const glow = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.5, 1.8),
+        new THREE.MeshBasicMaterial({ color: 0xffc60a, transparent: true, opacity: 0, depthWrite: false }),
+      );
+      glow.rotation.x = -Math.PI / 2;
+      glow.position.set(cx, 0.006, cz);
+      glow.rotation.z = rot;
+      glow.visible = false;
+      s.add(glow);
+      this.glows[key] = glow;
     };
     deck(-2.0, 0.9, '#FF9F1C', 'Lucky Draw', '#14161A', 'luck', 0.04);
     deck(0.3, 0.9, '#14161A', 'City Fund', '#FFFFFF', 'fund', -0.04);
@@ -244,10 +325,22 @@ export class BoardScene {
     if (!this.current && this.queue.length === 0) this.snapPawns();
   }
 
+  /** Lights up the stack to draw from (null: none). Only a clickable stack responds to clicks. */
+  setDrawable(deck: DeckId | null, clickable: boolean): void {
+    this.drawable = deck ? { deck, clickable } : null;
+    for (const key of ['luck', 'fund'] as const) {
+      const glow = this.glows[key];
+      if (glow) glow.visible = key === deck;
+      const g = this.decks[key];
+      if (g && key !== deck) g.position.y = 0;
+    }
+  }
+
   /** Animates a batch of events from the server. */
   play(events: readonly GameEvent[]): void {
     for (const e of events) {
       if (e.type === 'rolled') this.queue.push({ kind: 'dice', values: e.dice });
+      if (e.type === 'card') this.queue.push({ kind: 'card', cardId: e.cardId });
       if (e.type === 'moved') this.queue.push({ kind: 'move', playerId: e.playerId, from: e.from, to: e.to, direct: e.direct });
     }
   }
@@ -336,6 +429,14 @@ export class BoardScene {
   private loop = (now: number): void => {
     if (this.disposed) return;
     this.step(now);
+    const d = this.drawable;
+    if (d) {
+      const pulse = 0.5 + 0.5 * Math.sin(now / 260);
+      const glow = this.glows[d.deck];
+      if (glow?.material instanceof THREE.MeshBasicMaterial) glow.material.opacity = 0.35 + 0.4 * pulse;
+      const g = this.decks[d.deck];
+      if (g) g.position.y = 0.04 + 0.06 * pulse;
+    }
     const o = this.orbit;
     const t = this.target;
     // Ease by elapsed time, so slow frame rates still settle quickly.
@@ -372,6 +473,11 @@ export class BoardScene {
     const a = cur.anim;
     if (a.kind === 'dice') {
       const done = this.stepDice(elapsed, cur.extra);
+      if (done) this.current = null;
+      return;
+    }
+    if (a.kind === 'card') {
+      const done = this.stepCard(a.cardId, elapsed, cur.extra);
       if (done) this.current = null;
       return;
     }
@@ -441,6 +547,86 @@ export class BoardScene {
     return t >= 1;
   }
 
+  /**
+   * The drawn card: lifts off its stack, turns face up as it comes towards
+   * the viewer, floats over the board while it is read, then is put away.
+   */
+  private stepCard(cardId: string, elapsed: number, extra: Record<string, unknown>): boolean {
+    let mesh = extra.mesh instanceof THREE.Mesh ? extra.mesh : null;
+    const card = cardById(cardId);
+    const deck = this.decks[card.deck];
+    if (!mesh) {
+      const { bg, fg, key } = DECK_STYLE[card.deck];
+      const back = new THREE.CanvasTexture(deckTop(DECK_NAMES[card.deck], bg, fg, key));
+      back.colorSpace = THREE.SRGBColorSpace;
+      const face = new THREE.CanvasTexture(cardFace(cardId));
+      face.colorSpace = THREE.SRGBColorSpace;
+      face.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+      const side = new THREE.MeshBasicMaterial({ color: bg, transparent: true });
+      // Back art on top (as on the stack), the card's text underneath.
+      const mats = [side, side, new THREE.MeshBasicMaterial({ map: back, transparent: true }), new THREE.MeshBasicMaterial({ map: face, transparent: true }), side, side];
+      mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 0.02, 1.3), mats);
+      mesh.renderOrder = 10;
+      this.scene.add(mesh);
+      extra.mesh = mesh;
+      extra.from = new THREE.Vector3(deck?.position.x ?? 0, DECK_TOP_Y, deck?.position.z ?? 0);
+      extra.fromQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, deck?.rotation.y ?? 0, 0));
+    }
+    const from = extra.from instanceof THREE.Vector3 ? extra.from : new THREE.Vector3();
+    const fromQ = extra.fromQ instanceof THREE.Quaternion ? extra.fromQ : new THREE.Quaternion();
+    const ease = (t: number) => -(Math.cos(Math.PI * Math.min(1, Math.max(0, t))) - 1) / 2;
+
+    // Where it floats: in front of the camera, face towards the viewer, sized to be read.
+    const cam = this.camera;
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
+    const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+    const dist = 6;
+    const viewH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    const scale = Math.min((viewH * cam.aspect * 0.5) / 2, (viewH * 0.55) / 1.3);
+    const bob = Math.sin(elapsed / 520) * 0.04;
+    const floatAt = cam.position.clone().addScaledVector(forward, dist).addScaledVector(up, bob);
+    // The card's text is on its underside (-y), so -y faces the viewer: y along the camera's forward, its top towards the camera's up.
+    const floatQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, forward, new THREE.Vector3().crossVectors(right, forward)));
+
+    const lifted = from.clone().add(new THREE.Vector3(0, 0.9, 0));
+    let o = 1;
+    if (elapsed < CARD_LIFT_MS) {
+      const t = ease(elapsed / CARD_LIFT_MS);
+      mesh.position.lerpVectors(from, lifted, t);
+      mesh.quaternion.copy(fromQ);
+      mesh.scale.setScalar(1);
+    } else if (elapsed < CARD_LIFT_MS + CARD_TO_VIEW_MS) {
+      const t = ease((elapsed - CARD_LIFT_MS) / CARD_TO_VIEW_MS);
+      mesh.position.lerpVectors(lifted, floatAt, t);
+      mesh.position.y += Math.sin(t * Math.PI) * 0.6;
+      mesh.quaternion.slerpQuaternions(fromQ, floatQ, t);
+      mesh.scale.setScalar(1 + (scale - 1) * t);
+    } else if (elapsed < CARD_MS - CARD_AWAY_MS) {
+      mesh.position.copy(floatAt);
+      mesh.quaternion.copy(floatQ);
+      mesh.scale.setScalar(scale);
+    } else {
+      const t = ease((elapsed - (CARD_MS - CARD_AWAY_MS)) / CARD_AWAY_MS);
+      mesh.position.copy(floatAt).addScaledVector(up, 0.8 * t);
+      mesh.quaternion.copy(floatQ);
+      mesh.scale.setScalar(scale * (1 - 0.15 * t));
+      o = 1 - t;
+    }
+    const mats: THREE.Material[] = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) m.opacity = o;
+    if (elapsed >= CARD_MS) {
+      this.scene.remove(mesh);
+      mesh.geometry.dispose();
+      for (const m of mats) {
+        if (m instanceof THREE.MeshBasicMaterial) m.map?.dispose();
+        m.dispose();
+      }
+      return true;
+    }
+    return false;
+  }
+
   /** Camera distance that fits the whole board in the current view. */
   private fitRadius(view: CameraView = this.view): number {
     const aspect = this.camera.aspect || 1;
@@ -473,7 +659,7 @@ export class BoardScene {
   private onPointerMove = (e: PointerEvent): void => {
     const d = this.drag;
     if (!d) {
-      this.canvas.style.cursor = this.spaceUnder(e.clientX, e.clientY) !== null ? 'pointer' : 'grab';
+      this.canvas.style.cursor = this.deckUnder(e.clientX, e.clientY) || this.spaceUnder(e.clientX, e.clientY) !== null ? 'pointer' : 'grab';
       return;
     }
     const dx = e.clientX - d.x;
@@ -493,6 +679,11 @@ export class BoardScene {
     const d = this.drag;
     this.drag = null;
     if (d && !d.moved) {
+      const deck = this.deckUnder(e.clientX, e.clientY);
+      if (deck) {
+        this.onDeckClick?.(deck);
+        return;
+      }
       const i = this.spaceUnder(e.clientX, e.clientY);
       if (i !== null) this.onSpaceClick(i);
     }
@@ -502,6 +693,18 @@ export class BoardScene {
     e.preventDefault();
     this.target.r = Math.min(28, Math.max(6, this.target.r * (1 + e.deltaY * 0.001)));
   };
+
+  /** The stack under the pointer, only when this viewer may draw from it now. */
+  private deckUnder(clientX: number, clientY: number): DeckId | null {
+    const d = this.drawable;
+    if (!d?.clickable) return null;
+    const g = this.decks[d.deck];
+    if (!g) return null;
+    const r = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    return this.raycaster.intersectObject(g, true).length > 0 ? d.deck : null;
+  }
 
   private spaceUnder(clientX: number, clientY: number): number | null {
     const r = this.canvas.getBoundingClientRect();

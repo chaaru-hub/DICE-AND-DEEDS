@@ -39,7 +39,7 @@ function citiesOwned(game: GameView, id: string): number {
 function statusOf(game: GameView, p: GamePlayer, online: boolean): { text: string; tone: 'go' | 'warn' | 'mute' } {
   if (p.bankrupt) return { text: 'Out', tone: 'mute' };
   if (p.id === game.current) {
-    const text = { roll: p.inPause ? 'In PAUSE' : 'To roll', buy: 'Buying', rent: 'Paying rent', debt: 'Owes money', end: 'Ending turn', over: 'Finished' }[game.phase];
+    const text = { roll: p.inPause ? 'In PAUSE' : 'To roll', buy: 'Buying', rent: 'Paying rent', draw: 'Drawing a card', debt: 'Owes money', end: 'Ending turn', over: 'Finished' }[game.phase];
     return { text, tone: game.phase === 'debt' ? 'warn' : 'go' };
   }
   if (!online) return { text: 'Offline', tone: 'mute' };
@@ -66,6 +66,8 @@ export function GameScreen({ room, game, me, client }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [card, setCard] = useState<{ id: number; cardId: string; playerId: string } | null>(null);
+  // Without 3D, drawn cards are shown as a panel instead of floating over the board.
+  const [no3d, setNo3d] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [manage, setManage] = useState(false);
 
@@ -196,7 +198,26 @@ export function GameScreen({ room, game, me, client }: Props) {
             </div>
           </div>
           <div className="relative mt-3 flex-1 overflow-hidden rounded-2xl bg-gradient-to-b from-[#F3F5F9] to-[#DCE1EA]">
-            <Board3D game={game} latest={client.latest} view={view} turn={turn} onSpaceClick={setSelected} />
+            <Board3D
+              game={game}
+              latest={client.latest}
+              view={view}
+              turn={turn}
+              onSpaceClick={setSelected}
+              drawFrom={game.phase === 'draw' ? game.drawFrom : null}
+              canDraw={myTurn && game.phase === 'draw' && !busy}
+              onDeckClick={() => void act({ type: 'draw_card' })}
+              onUnavailable={() => setNo3d(true)}
+            />
+            {myTurn && game.phase === 'draw' && game.drawFrom && (
+              <div className="absolute inset-x-0 bottom-6 mx-auto w-fit max-w-[calc(100%-24px)] rounded-2xl bg-surface/95 px-6 py-4 text-center shadow-lg">
+                <p className="font-display text-lg font-bold">Draw a {DECK_NAMES[game.drawFrom]} card</p>
+                <p className="text-sm text-ink-soft">Click the glowing {DECK_NAMES[game.drawFrom]} stack on the board.</p>
+                <Button variant="primary" className="mt-2" disabled={busy} onClick={() => void act({ type: 'draw_card' })}>
+                  Draw the card
+                </Button>
+              </div>
+            )}
             {myTurn && game.phase === 'roll' && meP && (
               <div className="absolute inset-x-0 bottom-6 mx-auto w-fit rounded-2xl bg-surface/95 px-6 py-4 text-center shadow-lg">
                 <p className="font-display text-lg font-bold">Your move, {plainName(me)}</p>
@@ -218,7 +239,12 @@ export function GameScreen({ room, game, me, client }: Props) {
                 </Button>
               </div>
             )}
-            {card && <CardPopup cardId={card.cardId} who={name(card.playerId)} onClose={() => setCard(null)} />}
+            {card && no3d && <CardPopup cardId={card.cardId} who={name(card.playerId)} onClose={() => setCard(null)} />}
+            {card && !no3d && (
+              <p role="status" className="sr-only">
+                {name(card.playerId)} drew {DECK_NAMES[cardById(card.cardId).deck]}: {cardById(card.cardId).text}
+              </p>
+            )}
           </div>
         </section>
 
@@ -240,6 +266,10 @@ export function GameScreen({ room, game, me, client }: Props) {
             )}
             {myTurn && meP ? (
               <TurnActions game={game} me={meP} busy={busy} act={act} ownerName={plainName} />
+            ) : game.phase === 'draw' && game.drawFrom && current ? (
+              <p className="mt-4 text-sm text-white/60">
+                {plainName(current.id)} is drawing a {DECK_NAMES[game.drawFrom]} card.
+              </p>
             ) : game.phase === 'rent' && game.rentDue && current ? (
               <p className="mt-4 text-sm text-white/60">
                 {plainName(current.id)} owes {name(game.rentDue.to)} <span className="num font-semibold text-white">{rs(game.rentDue.amount)}</span> rent for{' '}
@@ -339,6 +369,14 @@ function TurnActions({
           {game.doubles > 0 ? 'Roll again' : 'Roll the dice'}
         </Button>
       )}
+      {game.phase === 'draw' && game.drawFrom && (
+        <>
+          <p className="text-sm text-white/80">You landed on {DECK_NAMES[game.drawFrom]}. Click the glowing stack on the board, or draw here.</p>
+          <Button variant="primary" className="w-full" disabled={busy} onClick={() => void act({ type: 'draw_card' })}>
+            Draw a {DECK_NAMES[game.drawFrom]} card
+          </Button>
+        </>
+      )}
       {game.phase === 'rent' && game.rentDue && (
         <>
           <p className="text-sm text-white/80">
@@ -362,7 +400,7 @@ function TurnActions({
           </Button>
         </>
       )}
-      {game.phase !== 'roll' && game.phase !== 'rent' && game.phase !== 'debt' && (
+      {game.phase !== 'roll' && game.phase !== 'rent' && game.phase !== 'draw' && game.phase !== 'debt' && (
         <>
           <Button variant="primary" className="w-full" disabled={busy || !buyable || me.cash < (buyable?.price ?? Infinity)} onClick={() => void act({ type: 'buy' })}>
             {buyable ? `Buy ${buyable.name} · ${rs(buyable.price)}` : 'Buy city'}

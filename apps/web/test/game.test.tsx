@@ -29,6 +29,7 @@ function game(over: Partial<GameView> = {}): GameView {
     dice: null,
     debt: null,
     rentDue: null,
+    drawFrom: null,
     pendingMove: null,
     housesLeft: 32,
     hotelsLeft: 12,
@@ -215,7 +216,23 @@ describe('game space', () => {
     expect(within(players).getAllByText('₹15,000')).toHaveLength(2);
     expect(screen.getByText('ABCDEF')).toBeInTheDocument();
     expect(screen.getByText(/2 players · ₹30,000 each · 60 sec turns/)).toBeInTheDocument();
-    expect(screen.getByText('bob drew City Fund')).toBeInTheDocument();
+    // The card itself floats over the 3D board; it is also announced.
+    expect(screen.getByRole('status')).toHaveTextContent(/^bob drew City Fund: /);
+  });
+
+  it('landed on a stack: draw from the board prompt or the turn panel', async () => {
+    const c = show(game({ phase: 'draw', drawFrom: 'luck', players: game().players.map((p) => (p.id === ME ? { ...p, position: 2 } : p)) }));
+    expect(screen.getByText('Click the glowing Lucky Draw stack on the board.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /End turn/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Draw the card' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Draw a Lucky Draw card' }));
+    expect(c.actions).toEqual([{ type: 'draw_card' }, { type: 'draw_card' }]);
+  });
+
+  it("someone else drawing: says who, with no draw buttons", () => {
+    show(game({ current: BOB, phase: 'draw', drawFrom: 'fund' }));
+    expect(screen.getByText('bob is drawing a City Fund card.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Draw/ })).not.toBeInTheDocument();
   });
 });
 
@@ -224,6 +241,7 @@ describe('game log text', () => {
   it.each<[GameEvent, string]>([
     [{ type: 'rolled', playerId: BOB, dice: [3, 3] }, 'bob rolled 3 + 3 (doubles)'],
     [{ type: 'bought', playerId: ME, space: 39, price: 4000 }, 'You bought Mumbai for ₹4,000'],
+    [{ type: 'draw_due', playerId: BOB, deck: 'luck' }, 'bob landed on Lucky Draw: draw a card'],
     [{ type: 'paid', from: ME, to: BOB, amount: 130, reason: 'Rent for Mumbai' }, 'You paid bob ₹130: Rent for Mumbai'],
     [{ type: 'built', playerId: BOB, space: 1, houses: 5 }, 'bob built a hotel on Surat'],
     [{ type: 'left_pause', playerId: BOB, how: 'fine' }, 'bob paid the fine and left PAUSE'],

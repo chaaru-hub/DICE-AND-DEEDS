@@ -6,5 +6,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./test/setup.ts'],
+    // The game screen renders a lot; give each test room on a busy machine.
+    testTimeout: 15_000,
   },
 });

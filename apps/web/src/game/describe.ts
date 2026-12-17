@@ -48,6 +48,8 @@ export function describe(e: GameEvent, name: (id: string) => string): string {
       return `${name(e.playerId)} mortgaged ${space(e.space)} for ${rs(e.amount)}`;
     case 'unmortgaged':
       return `${name(e.playerId)} paid ${rs(e.amount)} to unmortgage ${space(e.space)}`;
+    case 'draw_due':
+      return `${name(e.playerId)} landed on ${DECK_NAMES[e.deck]}: draw a card`;
     case 'rent_due':
       return `${name(e.playerId)} owes ${name(e.to)} ${rs(e.amount)} rent for ${space(e.space)}`;
     case 'owes':
