@@ -69,11 +69,28 @@ export interface RoomView {
   turnDeadline: number | null;
 }
 
+export interface GameOverPlayer {
+  playerId: string;
+  username: string | null;
+  seat: number;
+  pawn: string | null;
+}
+
 export interface GameOverView {
   code: string;
   winnerId: string | null;
   reason: EndReason;
+  /** Best first. */
   results: PlayerResult[];
+  /** Everyone who played, for names, colours and pawns. */
+  players: GameOverPlayer[];
+  /** The board as it ended (cash, cities, buildings), or null if the game never started. */
+  game: GameView | null;
+  turns: number;
+  /** From the first roll to the end. */
+  durationSeconds: number;
+  /** Rent each player received during the game. */
+  rentReceived: Record<string, number>;
 }
 
 export interface CreateRoomPayload {

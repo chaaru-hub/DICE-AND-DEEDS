@@ -21,6 +21,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { Avatar, Brand, Button, ColorBar, Loading, Notice, Pill, Segmented, Toggle, inputClass } from '../components/ui';
 import { clearSavedJoinCode, savedJoinCode } from '../pages/Landing';
 import { GameScreen } from './GameScreen';
+import { WinnerScreen } from './WinnerScreen';
 import { BoardPicture } from './Pictures';
 import { SpinningPawn } from './SpinningPawn';
 import { useGame, type GameClient } from './useGame';
@@ -84,7 +85,20 @@ export function PlayPage() {
       </Shell>
     );
   }
-  if (client.gameOver) return <GameOver result={client.gameOver} room={client.room} me={me} onDone={client.clearGameOver} />;
+  if (client.gameOver) {
+    const playedWith = client.gameOver.players.length;
+    return (
+      <WinnerScreen
+        result={client.gameOver}
+        me={me}
+        onLobby={client.clearGameOver}
+        onPlayAgain={() => {
+          client.clearGameOver();
+          setSetup({ maxPlayers: Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, playedWith)) });
+        }}
+      />
+    );
+  }
   const room = client.room;
   if (room?.status === 'playing' && room.game) return <GameScreen room={room} game={room.game} me={me} client={client} />;
   if (client.connection === 'online' && !client.ready) return <Loading what="your game" />;
@@ -477,35 +491,3 @@ function WaitingRoom({ room, me, client }: { room: RoomView; me: string; client:
   );
 }
 
-function GameOver({ result, room, me, onDone }: { result: GameOverView; room: RoomView | null; me: string; onDone: () => void }) {
-  const player = (id: string) => room?.players.find((p) => p.playerId === id);
-  const name = (id: string) => player(id)?.username ?? 'A player';
-  return (
-    <Shell right={<Account />}>
-      <div className="mx-auto max-w-xl pt-6">
-        <Pill>GAME OVER</Pill>
-        <h1 className="font-display mt-4 text-5xl font-bold">
-          {result.winnerId === me ? 'You won!' : result.winnerId ? `${name(result.winnerId)} wins` : 'Game over'}
-        </h1>
-        <p className="mt-2 text-ink-soft">{result.reason === 'time_limit' ? 'Time ran out; the richest player wins.' : 'Last player standing.'}</p>
-        <ol className="mt-6 space-y-2">
-          {result.results.map((r) => (
-            <li key={r.player_id} className={`flex items-center gap-3 rounded-xl border bg-surface px-4 py-3 text-sm ${r.is_winner ? 'border-ink' : 'border-line'}`}>
-              <span className="num w-5 font-semibold">{r.placement}</span>
-              <Avatar name={name(r.player_id)} seat={player(r.player_id)?.seat ?? 0} size={28} />
-              <span className="flex-1">
-                {name(r.player_id)}
-                {r.player_id === me && <span className="ml-1 text-ink-soft">(you)</span>}
-                {r.is_bankrupt && <span className="ml-1 text-ink-soft">· bankrupt</span>}
-              </span>
-              <span className="num font-semibold">{formatRupees(r.final_net_worth)}</span>
-            </li>
-          ))}
-        </ol>
-        <Button variant="primary" className="mt-6" onClick={onDone}>
-          Back to the lobby
-        </Button>
-      </div>
-    </Shell>
-  );
-}

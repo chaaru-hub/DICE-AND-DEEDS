@@ -255,6 +255,31 @@ describe('RoomManager game', () => {
     expect((await rooms.createRoom('bob', 's-bob', {})).ok).toBe(true);
   });
 
+  it('game over carries what the winner screen needs: the final board, names, turns and rent collected', async () => {
+    const { rooms, queue, gameOvers } = await startedGame({ rng: dice([2, 4], [2, 4]) });
+    rooms.gameAction('alice', { type: 'roll' }); // 6: Agra
+    rooms.gameAction('alice', { type: 'buy' });
+    rooms.gameAction('alice', { type: 'end_turn' });
+    rooms.gameAction('bob', { type: 'roll' }); // 6: Agra, alice's
+    expect(rooms.gameAction('bob', { type: 'pay_rent' }).ok).toBe(true);
+    rooms.resign('carol');
+    rooms.resign('bob');
+    await queue.drain();
+
+    const over = gameOvers[0];
+    expect(over?.winnerId).toBe('alice');
+    expect(over?.rentReceived).toEqual({ alice: 30 });
+    expect(over?.turns).toBe(2);
+    expect(over?.durationSeconds).toBeGreaterThanOrEqual(0);
+    expect(over?.players.map((p) => [p.playerId, p.seat])).toEqual([
+      ['alice', 0],
+      ['bob', 1],
+      ['carol', 2],
+    ]);
+    expect(over?.game?.properties[6]).toMatchObject({ owner: 'alice' });
+    expect(over?.game).not.toHaveProperty('decks'); // the card order stays secret
+  });
+
   it('the time limit ends the game and the richest player wins', async () => {
     vi.useFakeTimers();
     const { rooms, db, queue } = await startedGame({ gameTimeLimitMs: 60_000, rng: dice([1, 2], [1, 3]) });

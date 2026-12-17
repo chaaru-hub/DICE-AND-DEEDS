@@ -46,6 +46,8 @@ interface Room {
   persisted: boolean;
   turnCount: number;
   bankruptOrder: string[];
+  /** Rent each player has received, for the game-over screen. */
+  rentReceived: Record<string, number>;
   timeLimitTimer: ReturnType<typeof setTimeout> | null;
   abandonTimer: ReturnType<typeof setTimeout> | null;
   /** Plays the current turn if the player takes too long. */
@@ -175,6 +177,7 @@ export class RoomManager {
         persisted,
         turnCount: 0,
         bankruptOrder: [],
+        rentReceived: {},
         timeLimitTimer: null,
         abandonTimer: null,
         turnTimer: null,
@@ -388,7 +391,18 @@ export class RoomManager {
     );
 
     this.emitState(room);
-    this.safely('onGameOver', () => this.options.onGameOver?.({ code: room.code, winnerId, reason, results }));
+    const over: GameOverView = {
+      code: room.code,
+      winnerId,
+      reason,
+      results,
+      players: players.map((p) => ({ playerId: p.playerId, username: p.username, seat: p.seat, pawn: p.pawn })),
+      game: game ? toView(game) : null,
+      turns: game?.turn ?? turnCount,
+      durationSeconds: room.startedAt ? Math.max(0, Math.round((this.now().getTime() - room.startedAt.getTime()) / 1000)) : 0,
+      rentReceived: { ...room.rentReceived },
+    };
+    this.safely('onGameOver', () => this.options.onGameOver?.(over));
     this.close(room);
   }
 
@@ -401,6 +415,9 @@ export class RoomManager {
     room.game = result.state;
     for (const event of result.events) {
       if (event.type === 'turn') room.turnCount += 1;
+      if (event.type === 'paid' && event.to && event.reason.startsWith('Rent for')) {
+        room.rentReceived[event.to] = (room.rentReceived[event.to] ?? 0) + event.amount;
+      }
       if (event.type === 'bankrupt') {
         const player = room.players.get(event.playerId);
         if (player && !player.bankrupt) {
