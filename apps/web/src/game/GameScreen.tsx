@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   DECK_NAMES,
+  SPACES,
   GROUPS,
   OWNABLE_INDEXES,
   PAUSE_FINE,
@@ -64,6 +65,10 @@ export function GameScreen({ room, game, me, client }: Props) {
   const [deed, setDeed] = useState<number | null>(null);
   // A property clicked on the board: its title deed hovers over the board, on this screen only.
   const [floatDeed, setFloatDeed] = useState<number | null>(null);
+  // The side card shows one thing at a time, so the screen never scrolls.
+  const [tab, setTab] = useState<'build' | 'space' | 'log'>(() =>
+    SPACES.some((sp) => sp.kind === 'city' && game.properties[sp.index]?.owner === me) ? 'build' : 'log',
+  );
   const clickSpace = (i: number) => {
     setSelected(i);
     setFloatDeed(isOwnable(spaceAt(i)) ? i : null);
@@ -114,9 +119,9 @@ export function GameScreen({ room, game, me, client }: Props) {
   const shown = selected ?? current?.position ?? 0;
 
   return (
-    <div className="flex min-h-screen flex-col bg-paper">
+    <div className="flex min-h-svh flex-col bg-paper lg:h-svh lg:overflow-hidden">
       {/* Top bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-5 py-3">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-5 py-2">
         <Brand />
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="rounded-full border border-line px-3 py-1.5 text-ink-soft">
@@ -142,21 +147,21 @@ export function GameScreen({ room, game, me, client }: Props) {
         </div>
       </header>
 
-      <div className="grid flex-1 gap-4 p-4 lg:grid-cols-[250px_1fr_300px]">
+      <div className="grid gap-3 p-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[230px_minmax(0,1fr)_300px]">
         {/* Players */}
-        <aside className="space-y-4">
+        <aside className="flex flex-col gap-3 lg:min-h-0 lg:overflow-hidden">
           <section aria-labelledby="players-h">
             <h2 id="players-h" className="mb-2 text-[11px] font-semibold tracking-wider text-ink-soft">
               PLAYERS
             </h2>
-            <ul className="space-y-2">
+            <ul className="space-y-1.5">
               {game.players.map((p) => {
                 const rp = room.players.find((x) => x.playerId === p.id);
                 const st = statusOf(game, p, rp?.connected ?? false);
                 const isCurrent = p.id === game.current;
                 return (
-                  <li key={p.id} className={`flex items-center gap-3 rounded-xl border bg-surface px-3 py-2.5 ${isCurrent ? 'border-violet ring-1 ring-violet' : 'border-line'} ${p.bankrupt ? 'opacity-50' : ''}`}>
-                    <Avatar name={plainName(p.id)} seat={p.seat} size={30} />
+                  <li key={p.id} className={`flex items-center gap-2.5 rounded-xl border bg-surface px-3 py-2 ${isCurrent ? 'border-violet ring-1 ring-violet' : 'border-line'} ${p.bankrupt ? 'opacity-50' : ''}`}>
+                    <Avatar name={plainName(p.id)} seat={p.seat} size={28} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold">
                         {plainName(p.id)}
@@ -173,11 +178,19 @@ export function GameScreen({ room, game, me, client }: Props) {
               })}
             </ul>
           </section>
-          <MyCities game={game} me={me} title={`${meP ? plainName(me) : 'Your'}'s cities`} onPick={setSelected} />
+          <MyCities
+            game={game}
+            me={me}
+            title={`${meP ? plainName(me) : 'Your'}'s cities`}
+            onPick={(i) => {
+              setSelected(i);
+              setTab('space');
+            }}
+          />
         </aside>
 
         {/* Board */}
-        <section aria-label="Board" className="flex min-h-[480px] flex-col">
+        <section aria-label="Board" className="flex min-h-[420px] flex-col lg:min-h-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-semibold tracking-wider text-ink-soft">CAMERA</span>
@@ -204,7 +217,7 @@ export function GameScreen({ room, game, me, client }: Props) {
               </button>
             </div>
           </div>
-          <div className="relative mt-3 flex-1 overflow-hidden rounded-2xl bg-gradient-to-b from-[#F3F5F9] to-[#DCE1EA]">
+          <div className="relative mt-2 min-h-0 flex-1 overflow-hidden rounded-2xl bg-gradient-to-b from-[#F3F5F9] to-[#DCE1EA]">
             <Board3D
               game={game}
               latest={client.latest}
@@ -268,52 +281,92 @@ export function GameScreen({ room, game, me, client }: Props) {
           </div>
         </section>
 
-        {/* Turn, space, log */}
-        <aside className="space-y-4">
-          <section aria-labelledby="turn-h" className="rounded-2xl bg-night p-5 text-white">
-            <p className="text-[11px] font-semibold tracking-wider text-white/60">{myTurn ? 'YOUR TURN' : 'NOW PLAYING'}</p>
-            <div className="mt-2 flex items-center gap-3">
-              {current && <Avatar name={plainName(current.id)} seat={current.seat} size={34} />}
-              <h2 id="turn-h" className="font-display text-xl font-bold">
-                {current ? plainName(current.id) : '—'}
-              </h2>
+        {/* Turn, then Build / Space / Log in one card */}
+        <aside className="flex flex-col gap-3 lg:min-h-0">
+          <section aria-labelledby="turn-h" className="shrink-0 rounded-2xl bg-night p-4 text-white">
+            <div className="flex items-center gap-2.5">
+              {current && <Avatar name={plainName(current.id)} seat={current.seat} size={30} />}
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-semibold tracking-wider text-white/60">{myTurn ? 'YOUR TURN' : 'NOW PLAYING'}</p>
+                <h2 id="turn-h" className="font-display truncate text-lg leading-tight font-bold">
+                  {current ? plainName(current.id) : '—'}
+                </h2>
+              </div>
+              {game.dice && (
+                <p className="text-right text-[11px] text-white/60">
+                  Last roll
+                  <span className="num block text-sm font-semibold text-white">
+                    {game.dice[0]} + {game.dice[1]} = {game.dice[0] + game.dice[1]}
+                  </span>
+                </p>
+              )}
             </div>
             <TimerBar seconds={seconds} total={s.turnTimerSec} />
-            {game.dice && (
-              <p className="mt-3 text-xs text-white/60">
-                Last roll <span className="num font-semibold text-white">{game.dice[0]} + {game.dice[1]} = {game.dice[0] + game.dice[1]}</span>
-              </p>
-            )}
             {myTurn && meP ? (
               <TurnActions game={game} me={meP} busy={busy} act={act} ownerName={plainName} />
             ) : game.phase === 'draw' && game.drawFrom && current ? (
-              <p className="mt-4 text-sm text-white/60">
+              <p className="mt-3 text-sm text-white/60">
                 {plainName(current.id)} is drawing a {DECK_NAMES[game.drawFrom]} card.
               </p>
             ) : game.phase === 'rent' && game.rentDue && current ? (
-              <p className="mt-4 text-sm text-white/60">
+              <p className="mt-3 text-sm text-white/60">
                 {plainName(current.id)} owes {name(game.rentDue.to)} <span className="num font-semibold text-white">{rs(game.rentDue.amount)}</span> rent for{' '}
                 {spaceAt(game.rentDue.space).name}.
               </p>
             ) : (
-              <p className="mt-4 text-sm text-white/60">Waiting for {current ? plainName(current.id) : 'the next player'}.</p>
+              <p className="mt-3 text-sm text-white/60">Waiting for {current ? plainName(current.id) : 'the next player'}.</p>
             )}
             {error && (
-              <p role="alert" className="mt-3 text-sm text-[#FF9B9E]">
+              <p role="alert" className="mt-2 text-sm text-[#FF9B9E]">
                 {error}
               </p>
             )}
           </section>
 
-          {meP && !meP.bankrupt && <BuildPanel game={game} me={me} busy={busy} act={act} />}
-
-          <SpaceCard game={game} index={shown} ownerName={(id) => name(id)} onDeed={() => setDeed(shown)} />
-
-          <Button className="w-full" disabled={!myTurn} onClick={() => setManage(true)}>
-            {game.rules.mortgagesAllowed ? 'Sell or mortgage' : 'Sell buildings'}
-          </Button>
-
-          <GameLog client={client} name={name} />
+          <div className="flex min-h-[320px] flex-col overflow-hidden rounded-2xl border border-line bg-surface lg:min-h-0 lg:flex-1">
+            <div role="tablist" aria-label="Side panel" className="flex shrink-0 border-b border-line">
+              {(
+                [
+                  ['build', 'Build'],
+                  ['space', 'Space'],
+                  ['log', 'Log'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  id={`tab-${id}`}
+                  aria-selected={tab === id}
+                  aria-controls={`panel-${id}`}
+                  onClick={() => setTab(id)}
+                  className={`flex-1 border-b-2 py-2 text-xs font-semibold ${tab === id ? 'border-ink text-ink' : 'border-transparent text-ink-soft hover:text-ink'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div role="tabpanel" id="panel-build" aria-labelledby="tab-build" hidden={tab !== 'build'} className="min-h-0 flex-1 overflow-hidden">
+              {meP && !meP.bankrupt ? (
+                <BuildPanel
+                  game={game}
+                  me={me}
+                  busy={busy}
+                  act={act}
+                  manageLabel={game.rules.mortgagesAllowed ? 'Sell or mortgage' : 'Sell buildings'}
+                  onManage={myTurn ? () => setManage(true) : null}
+                />
+              ) : (
+                <p className="p-4 text-sm text-ink-soft">You are out of the game.</p>
+              )}
+            </div>
+            <div role="tabpanel" id="panel-space" aria-labelledby="tab-space" hidden={tab !== 'space'} className="min-h-0 flex-1 overflow-hidden">
+              <SpaceCard game={game} index={shown} ownerName={(id) => name(id)} onDeed={() => setDeed(shown)} />
+            </div>
+            <div role="tabpanel" id="panel-log" aria-labelledby="tab-log" hidden={tab !== 'log'} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <GameLog client={client} name={name} />
+            </div>
+          </div>
         </aside>
       </div>
 
@@ -334,16 +387,16 @@ export function GameScreen({ room, game, me, client }: Props) {
 }
 
 function TimerBar({ seconds, total }: { seconds: number | null; total: number }) {
-  if (!total) return <p className="mt-3 text-xs text-white/60">No turn timer</p>;
+  if (!total) return <p className="mt-2 text-[11px] text-white/60">No turn timer</p>;
   const left = seconds ?? total;
   const pct = Math.max(0, Math.min(100, (left / total) * 100));
   return (
-    <div className="mt-3">
-      <div className="h-1.5 overflow-hidden rounded-full bg-white/15">
+    <div className="mt-2.5 flex items-center gap-2">
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
         <div className="h-full rounded-full bg-[#FFC60A] transition-[width] duration-300" style={{ width: `${pct}%` }} />
       </div>
-      <p className="num mt-1.5 text-xs text-white/60">
-        {left} sec left · {total} sec turn timer
+      <p className="num text-[11px] text-white/60" title={`${total} sec turn timer`}>
+        {left}s left
       </p>
     </div>
   );
@@ -367,7 +420,7 @@ function TurnActions({
   const buyable = game.phase === 'buy' && isOwnable(here) ? here : null;
 
   return (
-    <div className="mt-4 space-y-2">
+    <div className="mt-3 space-y-2">
       {game.phase === 'roll' && me.inPause && (
         <>
           <p className="text-sm text-white/80">You are in PAUSE. Roll doubles to get out, pay {rs(PAUSE_FINE)}, or use a pass. {3 - me.pauseTurns} tries left.</p>
@@ -417,20 +470,21 @@ function TurnActions({
           </Button>
         </>
       )}
-      {game.phase !== 'roll' && game.phase !== 'rent' && game.phase !== 'draw' && game.phase !== 'debt' && (
+      {/* Only the buttons that apply right now. */}
+      {buyable && (
         <>
-          <Button variant="primary" className="w-full" disabled={busy || !buyable || me.cash < (buyable?.price ?? Infinity)} onClick={() => void act({ type: 'buy' })}>
-            {buyable ? `Buy ${buyable.name} · ${rs(buyable.price)}` : 'Buy city'}
+          <Button variant="primary" className="w-full" disabled={busy || me.cash < buyable.price} onClick={() => void act({ type: 'buy' })}>
+            Buy {buyable.name} · {rs(buyable.price)}
           </Button>
-          {buyable && (
-            <Button className={`w-full ${darkQuiet}`} disabled={busy} onClick={() => void act({ type: 'decline' })}>
-              Don't buy
-            </Button>
-          )}
-          <Button className={`w-full ${darkQuiet}`} disabled={busy || game.phase !== 'end'} onClick={() => void act({ type: 'end_turn' })}>
-            End turn
+          <Button className={`w-full ${darkQuiet}`} disabled={busy} onClick={() => void act({ type: 'decline' })}>
+            Don't buy
           </Button>
         </>
+      )}
+      {game.phase === 'end' && (
+        <Button className={`w-full ${darkQuiet}`} disabled={busy} onClick={() => void act({ type: 'end_turn' })}>
+          End turn
+        </Button>
       )}
     </div>
   );
@@ -460,9 +514,9 @@ function SpaceCard({ game, index, ownerName, onDeed }: { game: GameView; index: 
   }
 
   return (
-    <section aria-label="Space" className="overflow-hidden rounded-2xl border border-line bg-surface">
+    <section aria-label="Space" className="overflow-hidden">
       <div className="h-1.5" style={{ background: accent }} />
-      <div className="p-4">
+      <div className="px-4 py-3">
         <p className="text-[11px] font-semibold tracking-wider text-ink-soft">{kind}</p>
         <h2 className="font-display text-xl font-bold">{space.name}</h2>
         {rows.length > 0 && (
@@ -486,22 +540,27 @@ function SpaceCard({ game, index, ownerName, onDeed }: { game: GameView; index: 
 function MyCities({ game, me, title, onPick }: { game: GameView; me: string; title: string; onPick: (i: number) => void }) {
   const mine = OWNABLE_INDEXES.filter((i) => game.properties[i]?.owner === me);
   return (
-    <section aria-label={title} className="rounded-xl border border-line bg-surface p-3">
+    <section aria-label={title} className="min-h-0 overflow-hidden rounded-xl border border-line bg-surface p-3 lg:flex-1">
       <h2 className="text-[11px] font-semibold tracking-wider text-ink-soft">{title.toUpperCase()}</h2>
       {mine.length === 0 ? (
         <p className="mt-2 text-xs text-ink-soft">None yet. Land on a city, Metro line or utility to buy it.</p>
       ) : (
-        <ul className="mt-2 space-y-1">
+        <ul className="mt-2 flex flex-wrap gap-1">
           {mine.map((i) => {
             const space = spaceAt(i);
             const st = game.properties[i];
             const color = space.kind === 'city' ? GROUPS[space.group].color : '#9AA1AD';
+            const extra = st?.mortgaged ? 'mortgaged' : st?.houses === 5 ? 'hotel' : st && st.houses > 0 ? `${st.houses}h` : '';
             return (
               <li key={i}>
-                <button type="button" onClick={() => onPick(i)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-sm hover:bg-paper">
-                  <span aria-hidden className="size-2.5 rounded-sm" style={{ background: color }} />
-                  <span className="flex-1 truncate">{space.name}</span>
-                  <span className="text-xs text-ink-soft">{st?.mortgaged ? 'mortgaged' : st?.houses === 5 ? 'hotel' : st && st.houses > 0 ? `${st.houses}h` : ''}</span>
+                <button
+                  type="button"
+                  onClick={() => onPick(i)}
+                  className="flex items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-[11px] font-medium hover:border-ink/40"
+                >
+                  <span aria-hidden className="size-2 rounded-sm" style={{ background: color }} />
+                  {space.name}
+                  {extra && <span className="text-ink-soft">{extra}</span>}
                 </button>
               </li>
             );
@@ -582,21 +641,18 @@ function ManageCities({ game, me, busy, act, error, onClose }: { game: GameView;
   );
 }
 
+/** The latest lines that fit, newest at the bottom; older lines slide out of view (no scrollbar). */
 function GameLog({ client, name }: { client: GameClient; name: (id: string) => string }) {
-  const ref = useRef<HTMLOListElement | null>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [client.log]);
   return (
-    <section aria-labelledby="log-h" className="rounded-2xl border border-line bg-surface p-4">
-      <h2 id="log-h" className="text-[11px] font-semibold tracking-wider text-ink-soft">
+    <section aria-labelledby="log-h" className="flex min-h-0 flex-1 flex-col p-3">
+      <h2 id="log-h" className="sr-only">
         GAME LOG
       </h2>
-      <ol ref={ref} aria-live="polite" className="mt-2 max-h-56 space-y-1.5 overflow-y-auto text-sm">
+      <ol aria-live="polite" className="flex min-h-0 flex-1 flex-col justify-end space-y-1.5 overflow-hidden text-[13px] leading-snug">
         {client.log.length === 0 && <li className="text-ink-soft">The game has started.</li>}
         {client.log
           .filter((e) => e.event.type !== 'moved')
+          .slice(-40)
           .map((e) => (
             <li key={e.id} className={`flex gap-2 ${e.event.type === 'turn' ? 'font-semibold' : 'text-ink-soft'}`}>
               <span aria-hidden className={`mt-1.5 size-1.5 shrink-0 rounded-full ${e.event.type === 'turn' ? 'bg-violet' : 'bg-line'}`} />

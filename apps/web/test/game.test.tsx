@@ -143,6 +143,7 @@ describe('game space', () => {
     const p = g.players[0];
     if (p) p.position = 6;
     const c = show(g);
+    await userEvent.click(screen.getByRole('tab', { name: 'Space' }));
     const space = screen.getByRole('region', { name: 'Space' });
     expect(within(space).getByText('Agra')).toBeInTheDocument();
     expect(within(space).getByText('Available')).toBeInTheDocument();
@@ -151,6 +152,7 @@ describe('game space', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('You do not have enough cash.');
     await userEvent.click(screen.getByRole('button', { name: "Don't buy" }));
     expect(c.actions.at(-1)).toEqual({ type: 'decline' });
+    expect(screen.queryByRole('button', { name: 'End turn' })).not.toBeInTheDocument(); // only what applies now
   });
 
   it('in PAUSE: pay the fine or use a pass', () => {
@@ -200,8 +202,9 @@ describe('game space', () => {
     expect(c.actions.at(-1)).toEqual({ type: 'end_turn' });
   });
 
-  it('with mortgages turned off, the button only offers selling', () => {
+  it('with mortgages turned off, the button only offers selling', async () => {
     show(game({ phase: 'end', rules: { ...DEFAULT_RULES, mortgagesAllowed: false } }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Build' }));
     expect(screen.getByRole('button', { name: 'Sell buildings' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Sell or mortgage' })).not.toBeInTheDocument();
   });
@@ -215,7 +218,9 @@ describe('game space', () => {
     const c = show(g);
     const panel = screen.getByRole('region', { name: 'BUILD' });
     const cities = within(panel).getByRole('radiogroup', { name: 'City to build on' });
-    expect(within(cities).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Surat', 'Vadodara', 'Ahmedabad', 'Bhopal']);
+    expect(within(cities).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Surat', 'Vadodara', 'Ahmedabad']);
+    // Bhopal is the only teal city owned, so it is not offered yet.
+    expect(within(panel).getByText('One more of the same colour to build on Bhopal.')).toBeInTheDocument();
     // It opens on a city you can build on: Vadodara is behind, so build evenly there.
     expect(within(cities).getByRole('radio', { name: 'Vadodara' })).toBeChecked();
     expect(within(panel).getByText('Ready: you can build a house.')).toBeInTheDocument();
@@ -228,8 +233,6 @@ describe('game space', () => {
     expect(within(panel).getByText('Build evenly: add to Vadodara and Ahmedabad first.')).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'House ₹200' })).toBeDisabled();
 
-    await userEvent.click(within(cities).getByRole('radio', { name: 'Bhopal' }));
-    expect(within(panel).getByText('You need every city in the teal group first: Indore, Nagpur.')).toBeInTheDocument();
   });
 
   it('Build panel: the hotel once a city has four houses', async () => {
@@ -245,9 +248,12 @@ describe('game space', () => {
     expect(c.actions).toEqual([{ type: 'build', space: 1 }]);
   });
 
-  it('Build panel: with no cities yet it says how to start', () => {
+  it('Build panel: with no cities yet it says how to start', async () => {
     show(game());
-    expect(within(screen.getByRole('region', { name: 'BUILD' })).getByText(/Buy every city in a colour group/)).toBeInTheDocument();
+    // With no cities the side card opens on the log; Build is one click away.
+    expect(screen.getByRole('tab', { name: 'Log' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(screen.getByRole('tab', { name: 'Build' }));
+    expect(within(screen.getByRole('region', { name: 'BUILD' })).getByText('Own at least 2 cities of one colour, then build houses and a hotel on them here.')).toBeInTheDocument();
   });
 
   it('shows rent from the shared rule, and the deed', async () => {
@@ -258,6 +264,7 @@ describe('game space', () => {
     const p = g.players[0];
     if (p) p.position = 39;
     show(g);
+    await userEvent.click(screen.getByRole('tab', { name: 'Space' }));
     const space = screen.getByRole('region', { name: 'Space' });
     expect(within(space).getByText('₹260')).toBeInTheDocument(); // doubled for the full black group
     expect(within(space).getByText('bob')).toBeInTheDocument();
