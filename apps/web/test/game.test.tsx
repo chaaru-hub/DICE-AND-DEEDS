@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_RULES, DEFAULT_SETTINGS, OWNABLE_INDEXES, type GameAction, type GameEvent, type GameView, type PropertyState, type RoomView } from '@dnd/shared';
 import { describe as describeEvent } from '../src/game/describe';
 import type { GameClient, LoggedEvent } from '../src/game/useGame';
@@ -91,6 +91,31 @@ function show(g: GameView, c = client()) {
 }
 
 describe('game space', () => {
+  // These tests are about the game itself: the opening deal has been seen.
+  beforeEach(() => sessionStorage.setItem('dnd:dealt:ABCDEF', '1'));
+
+  it('opens a new game with the bank dealing each player their equal share in notes', async () => {
+    sessionStorage.removeItem('dnd:dealt:ABCDEF');
+    const user = userEvent.setup();
+    const g = game();
+    show(g);
+    const deal = screen.getByRole('dialog', { name: /₹30,000 each/ });
+    expect(within(deal).getByText(/₹60,000 shared equally between 2 players/)).toBeInTheDocument();
+    // Each pile shows the notes it will get: 58 notes of 500 among them.
+    expect(within(deal).getAllByText('× 58')).toHaveLength(2);
+    expect(within(deal).getAllByRole('img', { name: '500 note' })).toHaveLength(2);
+    await user.click(within(deal).getByRole('button', { name: 'Skip' }));
+    expect(screen.queryByRole('dialog', { name: /each/ })).not.toBeInTheDocument();
+    expect(sessionStorage.getItem('dnd:dealt:ABCDEF')).toBe('1');
+  });
+
+  it('does not deal again once the first roll is made', () => {
+    sessionStorage.removeItem('dnd:dealt:ABCDEF');
+    const g = game({ dice: [2, 3] });
+    show(g);
+    expect(screen.queryByRole('dialog', { name: /each/ })).not.toBeInTheDocument();
+  });
+
   it('my turn: roll from the board or the turn panel', async () => {
     const c = show(game());
     expect(screen.getByText('YOUR TURN')).toBeInTheDocument();

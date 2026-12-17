@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DECK_NAMES,
   GROUPS,
@@ -19,6 +19,7 @@ import {
 import { Avatar, Brand, Button } from '../components/ui';
 import { Board3D } from './Board3D';
 import { DeedCard } from './DeedCard';
+import { MoneyDeal } from './MoneyDeal';
 import { describe } from './describe';
 import type { CameraView } from './scene/BoardScene';
 import type { GameClient } from './useGame';
@@ -68,6 +69,15 @@ export function GameScreen({ room, game, me, client }: Props) {
   const [card, setCard] = useState<{ id: number; cardId: string; playerId: string } | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [manage, setManage] = useState(false);
+  // At the very start of a game the bank deals the money, once per room.
+  const dealKey = `dnd:dealt:${room.code}`;
+  const [dealing, setDealing] = useState(
+    () => game.turn === 1 && game.dice === null && game.players.every((p) => p.position === 0) && !sessionStorage.getItem(dealKey),
+  );
+  const finishDeal = useCallback(() => {
+    sessionStorage.setItem(dealKey, '1');
+    setDealing(false);
+  }, [dealKey]);
 
   const names = useMemo(() => {
     const map = new Map<string, string>();
@@ -106,6 +116,15 @@ export function GameScreen({ room, game, me, client }: Props) {
 
   return (
     <div className="flex min-h-screen flex-col bg-paper">
+      {dealing && (
+        <MoneyDeal
+          players={game.players.map((p) => ({ id: p.id, name: plainName(p.id), seat: p.seat }))}
+          share={cashPerPlayer(room.settings.totalCash, game.players.length)}
+          totalCash={room.settings.totalCash}
+          me={me}
+          onDone={finishDeal}
+        />
+      )}
       {/* Top bar */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-5 py-3">
         <Brand />
