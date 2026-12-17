@@ -20,6 +20,7 @@ import { Avatar, Brand, Button } from '../components/ui';
 import { Board3D } from './Board3D';
 import { DeedCard } from './DeedCard';
 import { MoneyDeal } from './MoneyDeal';
+import { NoteStack, Wallet } from './MoneyViews';
 import { describe } from './describe';
 import type { CameraView } from './scene/BoardScene';
 import type { GameClient } from './useGame';
@@ -174,6 +175,7 @@ export function GameScreen({ room, game, me, client }: Props) {
                       </p>
                       <p className="text-xs text-ink-soft">{citiesOwned(game, p.id)} cities</p>
                     </div>
+                    {!p.bankrupt && <NoteStack cash={p.cash} />}
                     <div className="text-right">
                       <p className="num text-sm font-semibold">{p.bankrupt ? '' : rs(p.cash)}</p>
                       <p className={`text-[11px] font-medium ${st.tone === 'go' ? 'text-cta' : st.tone === 'warn' ? 'text-danger' : 'text-ink-soft'}`}>{st.text}</p>
@@ -226,6 +228,7 @@ export function GameScreen({ room, game, me, client }: Props) {
             )}
             {card && <CardPopup cardId={card.cardId} who={name(card.playerId)} onClose={() => setCard(null)} />}
           </div>
+          {meP && !meP.bankrupt && <Wallet cash={meP.cash} />}
         </section>
 
         {/* Turn, space, log */}
