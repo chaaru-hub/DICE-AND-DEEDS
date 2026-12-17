@@ -37,6 +37,7 @@ import {
   type PropertyState,
   DEFAULT_RULES,
   rentFor,
+  buildCheck,
   type GameRules,
 } from '@dnd/shared';
 
@@ -614,25 +615,16 @@ function requireManagePhase(s: GameState, allowed: readonly string[]): void {
 function doBuild(ctx: Ctx, playerId: string, index: number): void {
   const s = ctx.s;
   requireManagePhase(s, ['roll', 'end']);
-  const city = cityAt(index);
+  cityAt(index);
+  // The same check the browser shows in the Build panel.
+  const check = buildCheck(s, playerId, index);
+  if (!check.ok) return refuse(check.reason);
   const st = prop(s, index);
-  if (st.owner !== playerId) refuse('You do not own this city.');
-  if (!ownsWholeGroup(s, playerId, city)) refuse(`You need every city in the group first.`);
-  const members = groupMembers(city.group).map((m) => prop(s, m.index));
-  if (members.some((m) => m.mortgaged)) refuse('Unmortgage the whole group before building.');
-  if (st.houses >= 5) refuse('This city already has a hotel.');
-  const lowest = Math.min(...members.map((m) => m.houses));
-  if (s.rules.buildEvenly && st.houses > lowest) refuse('Build evenly: add to the other cities in the group first.');
   const p = player(s, playerId);
-  if (st.houses < 4) {
-    if (s.housesLeft <= 0) refuse('The bank has no houses left.');
-    if (p.cash < city.houseCost) refuse('You do not have enough cash.');
-    p.cash -= city.houseCost;
+  p.cash -= check.cost;
+  if (check.kind === 'house') {
     s.housesLeft -= 1;
   } else {
-    if (s.hotelsLeft <= 0) refuse('The bank has no hotels left.');
-    if (p.cash < city.hotelCost) refuse('You do not have enough cash.');
-    p.cash -= city.hotelCost;
     s.hotelsLeft -= 1;
     s.housesLeft += 4;
   }

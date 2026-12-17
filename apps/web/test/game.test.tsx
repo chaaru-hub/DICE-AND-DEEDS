@@ -177,13 +177,13 @@ describe('game space', () => {
     expect(screen.getByRole('button', { name: 'Go bankrupt' })).toBeInTheDocument();
   });
 
-  it('build, sell and mortgage from Your cities; end the turn', async () => {
+  it('sell and mortgage from Your cities; end the turn', async () => {
     const g = game({ phase: 'end' });
     g.properties[1] = { owner: ME, houses: 2, mortgaged: false };
     g.properties[3] = { owner: ME, houses: 0, mortgaged: true };
     const c = show(g);
     expect(screen.getByRole('region', { name: "Mira's cities" })).toHaveTextContent('Surat');
-    await userEvent.click(screen.getByRole('button', { name: 'Build' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sell or mortgage' }));
     const dialog = screen.getByRole('dialog');
     const surat = within(dialog).getByText('Surat').closest('li') as HTMLElement;
     await userEvent.click(within(surat).getByRole('button', { name: 'Build' }));
@@ -200,9 +200,52 @@ describe('game space', () => {
     expect(c.actions.at(-1)).toEqual({ type: 'end_turn' });
   });
 
-  it('the Mortgage button is off when the room turned mortgages off', () => {
+  it('with mortgages turned off, the button only offers selling', () => {
     show(game({ phase: 'end', rules: { ...DEFAULT_RULES, mortgagesAllowed: false } }));
-    expect(screen.getByRole('button', { name: 'Mortgage' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Sell buildings' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Sell or mortgage' })).not.toBeInTheDocument();
+  });
+
+  it('Build panel: pick a city, see its buildings and build a house', async () => {
+    const g = game({ phase: 'end' });
+    g.properties[1] = { owner: ME, houses: 1, mortgaged: false }; // Surat
+    g.properties[3] = { owner: ME, houses: 0, mortgaged: false }; // Vadodara
+    g.properties[11] = { owner: ME, houses: 0, mortgaged: false }; // Bhopal (teal group not complete)
+    const c = show(g);
+    const panel = screen.getByRole('region', { name: 'BUILD' });
+    const cities = within(panel).getByRole('radiogroup', { name: 'City to build on' });
+    expect(within(cities).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Surat', 'Vadodara', 'Bhopal']);
+    // It opens on a city you can build on: Vadodara is behind, so build evenly there.
+    expect(within(cities).getByRole('radio', { name: 'Vadodara' })).toBeChecked();
+    expect(within(panel).getByText('Ready: you can build a house.')).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Hotel ₹500' })).toBeDisabled();
+    await userEvent.click(within(panel).getByRole('button', { name: 'House ₹200' }));
+    expect(c.actions).toEqual([{ type: 'build', space: 3 }]);
+
+    await userEvent.click(within(cities).getByRole('radio', { name: 'Surat' }));
+    expect(within(panel).getByRole('img', { name: 'Surat: 1 house' })).toBeInTheDocument();
+    expect(within(panel).getByText('Build evenly: add to Vadodara first.')).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'House ₹200' })).toBeDisabled();
+
+    await userEvent.click(within(cities).getByRole('radio', { name: 'Bhopal' }));
+    expect(within(panel).getByText('You need every city in the teal group first: Indore, Nagpur.')).toBeInTheDocument();
+  });
+
+  it('Build panel: the hotel once a city has four houses', async () => {
+    const g = game({ phase: 'roll' });
+    g.properties[1] = { owner: ME, houses: 4, mortgaged: false };
+    g.properties[3] = { owner: ME, houses: 4, mortgaged: false };
+    const c = show(g);
+    const panel = screen.getByRole('region', { name: 'BUILD' });
+    expect(within(panel).getByText('Ready: you can build the hotel.')).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'House ₹200' })).toBeDisabled();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Hotel ₹500' }));
+    expect(c.actions).toEqual([{ type: 'build', space: 1 }]);
+  });
+
+  it('Build panel: with no cities yet it says how to start', () => {
+    show(game());
+    expect(within(screen.getByRole('region', { name: 'BUILD' })).getByText(/Buy every city in a colour group/)).toBeInTheDocument();
   });
 
   it('shows rent from the shared rule, and the deed', async () => {

@@ -18,6 +18,7 @@ import {
 } from '@dnd/shared';
 import { Avatar, Brand, Button } from '../components/ui';
 import { Board3D } from './Board3D';
+import { BuildPanel } from './BuildPanel';
 import { DeedCard } from './DeedCard';
 import { describe } from './describe';
 import type { CameraView } from './scene/BoardScene';
@@ -304,16 +305,13 @@ export function GameScreen({ room, game, me, client }: Props) {
             )}
           </section>
 
+          {meP && !meP.bankrupt && <BuildPanel game={game} me={me} busy={busy} act={act} />}
+
           <SpaceCard game={game} index={shown} ownerName={(id) => name(id)} onDeed={() => setDeed(shown)} />
 
-          <div className="grid grid-cols-2 gap-2">
-            <Button disabled={!myTurn} onClick={() => setManage(true)}>
-              Build
-            </Button>
-            <Button disabled={!myTurn || !game.rules.mortgagesAllowed} onClick={() => setManage(true)}>
-              Mortgage
-            </Button>
-          </div>
+          <Button className="w-full" disabled={!myTurn} onClick={() => setManage(true)}>
+            {game.rules.mortgagesAllowed ? 'Sell or mortgage' : 'Sell buildings'}
+          </Button>
 
           <GameLog client={client} name={name} />
         </aside>

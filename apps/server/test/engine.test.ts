@@ -6,6 +6,7 @@ import {
   PAUSE_SPACE,
   START_SALARY,
   STARTING_CASH,
+  buildCheck,
   type GameAction,
   type GameEvent,
   type GameState,
@@ -229,15 +230,26 @@ describe('rent', () => {
 describe('building', () => {
   it('needs the whole group and builds evenly', () => {
     let s = give(game(), A, 1);
-    expect(refused(s, A, { type: 'build', space: 1 })).toMatch(/every city in the group/);
+    expect(refused(s, A, { type: 'build', space: 1 })).toBe('You need every city in the violet group first: Vadodara.');
     s = give(s, A, 3);
     ({ state: s } = act(s, A, { type: 'build', space: 1 }));
     expect(s.properties[1]?.houses).toBe(1);
     expect(cash(s, A)).toBe(STARTING_CASH - 200);
     expect(s.housesLeft).toBe(HOUSE_LIMIT - 1);
-    expect(refused(s, A, { type: 'build', space: 1 })).toMatch(/evenly/);
+    expect(refused(s, A, { type: 'build', space: 1 })).toBe('Build evenly: add to Vadodara first.');
     ({ state: s } = act(s, A, { type: 'build', space: 3 }));
     expect(s.properties[3]?.houses).toBe(1);
+  });
+
+  it('the shared build check says what comes next and why not', () => {
+    let s = give(game(), A, 1, 3);
+    expect(buildCheck(s, A, 1)).toMatchObject({ ok: true, kind: 'house', cost: 200 });
+    expect(buildCheck(s, B, 1)).toMatchObject({ ok: false, reason: expect.stringMatching(/on your turn/) });
+    expect(buildCheck(s, A, 5)).toMatchObject({ ok: false, reason: 'Only cities can have houses and hotels.' });
+    for (const i of [1, 3, 1, 3, 1, 3, 1, 3]) ({ state: s } = act(s, A, { type: 'build', space: i }));
+    expect(buildCheck(s, A, 1)).toMatchObject({ ok: true, kind: 'hotel', cost: 500 });
+    s = withCash(s, A, 100);
+    expect(buildCheck(s, A, 1)).toMatchObject({ ok: false, kind: 'hotel', reason: 'You do not have enough cash.' });
   });
 
   it('a hotel replaces four houses', () => {
