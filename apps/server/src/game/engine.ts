@@ -38,6 +38,7 @@ import {
   DEFAULT_RULES,
   rentFor,
   buildCheck,
+  ownedInGroup,
   type GameRules,
 } from '@dnd/shared';
 
@@ -636,7 +637,7 @@ function doSellBuilding(ctx: Ctx, playerId: string, index: number): void {
   const st = prop(s, index);
   if (st.owner !== playerId) refuse('You do not own this city.');
   if (st.houses === 0) refuse('There is nothing built here.');
-  const highest = Math.max(...groupMembers(city.group).map((m) => prop(s, m.index).houses));
+  const highest = Math.max(...ownedInGroup(s, playerId, city).map((m) => prop(s, m.index).houses));
   if (s.rules.buildEvenly && st.houses < highest) refuse('Sell evenly: sell from the other cities in the group first.');
   const p = player(s, playerId);
   if (st.houses === 5) {
@@ -661,7 +662,7 @@ function doMortgage(ctx: Ctx, playerId: string, index: number): void {
   const st = prop(s, index);
   if (st.owner !== playerId) refuse('You do not own this.');
   if (st.mortgaged) refuse('It is already mortgaged.');
-  if (space.kind === 'city' && groupMembers(space.group).some((m) => prop(s, m.index).houses > 0)) {
+  if (space.kind === 'city' && ownedInGroup(s, playerId, space).some((m) => prop(s, m.index).houses > 0)) {
     refuse('Sell the buildings in this group first.');
   }
   st.mortgaged = true;

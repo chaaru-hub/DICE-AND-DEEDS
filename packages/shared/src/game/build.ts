@@ -12,6 +12,14 @@ interface BuildState {
   rules: GameRules;
 }
 
+/** Own at least this many cities of a colour to build houses on them. */
+export const MIN_CITIES_TO_BUILD = 2;
+
+/** The cities of this city's colour that the player owns (itself included when owned). */
+export function ownedInGroup(s: { properties: Record<number, PropertyState> }, playerId: string, city: CitySpace): CitySpace[] {
+  return groupMembers(city.group).filter((m) => s.properties[m.index]?.owner === playerId);
+}
+
 /** What building on a city next would be: a house (1st to 4th) or the hotel. */
 export type BuildKind = 'house' | 'hotel';
 
@@ -36,12 +44,15 @@ export function buildCheck(s: BuildState, playerId: string, index: number): Buil
 
   if (s.current !== playerId || (s.phase !== 'roll' && s.phase !== 'end')) return no('You can build on your turn, before you roll or after your move.');
   if (st?.owner !== playerId) return no('You do not own this city.');
-  const members = groupMembers(city.group);
-  const missing = members.filter((m) => s.properties[m.index]?.owner !== playerId);
-  if (missing.length > 0) {
-    return no(`You need every city in the ${GROUPS[city.group].name.toLowerCase()} group first: ${missing.map((m) => m.name).join(', ')}.`);
+  // Two cities of a colour are enough; building evenly and mortgages count only the ones you own.
+  const members = ownedInGroup(s, playerId, city);
+  if (members.length < MIN_CITIES_TO_BUILD) {
+    const others = groupMembers(city.group)
+      .filter((m) => m.index !== index)
+      .map((m) => m.name);
+    return no(`Own at least ${MIN_CITIES_TO_BUILD} ${GROUPS[city.group].name.toLowerCase()} cities to build: buy ${others.join(' or ')}.`);
   }
-  if (members.some((m) => s.properties[m.index]?.mortgaged)) return no('Unmortgage the whole group before building.');
+  if (members.some((m) => s.properties[m.index]?.mortgaged)) return no('Unmortgage your cities of this colour before building.');
   if (houses >= 5) return no('This city already has a hotel.');
   const lowest = Math.min(...members.map((m) => s.properties[m.index]?.houses ?? 0));
   if (s.rules.buildEvenly && houses > lowest) {

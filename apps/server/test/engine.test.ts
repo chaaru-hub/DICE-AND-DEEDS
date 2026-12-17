@@ -232,12 +232,21 @@ describe('rent', () => {
 });
 
 describe('building', () => {
-  it('needs the whole group and builds evenly', () => {
+  it('needs at least 2 cities of a colour, and builds evenly across the ones you own', () => {
     let s = give(game(), A, 1);
-    expect(refused(s, A, { type: 'build', space: 1 })).toBe('You need every city in the violet group first: Vadodara, Ahmedabad.');
-    s = give(s, A, 3);
-    expect(refused(s, A, { type: 'build', space: 1 })).toBe('You need every city in the violet group first: Ahmedabad.');
-    s = give(s, A, 4);
+    expect(refused(s, A, { type: 'build', space: 1 })).toBe('Own at least 2 violet cities to build: buy Vadodara or Ahmedabad.');
+    // Two of three is enough, even with the third owned by someone else.
+    s = give(give(s, A, 3), B, 4);
+    ({ state: s } = act(s, A, { type: 'build', space: 1 }));
+    expect(s.properties[1]?.houses).toBe(1);
+    expect(refused(s, A, { type: 'build', space: 1 })).toBe('Build evenly: add to Vadodara first.');
+    ({ state: s } = act(s, A, { type: 'build', space: 3 }));
+    ({ state: s } = act(s, A, { type: 'build', space: 1 }));
+    expect([s.properties[1]?.houses, s.properties[3]?.houses]).toEqual([2, 1]);
+  });
+
+  it('with all three you build evenly across all three', () => {
+    let s = give(game(), A, 1, 3, 4);
     ({ state: s } = act(s, A, { type: 'build', space: 1 }));
     expect(s.properties[1]?.houses).toBe(1);
     expect(cash(s, A)).toBe(STARTING_CASH - 200);
@@ -279,6 +288,25 @@ describe('building', () => {
     ({ state: s } = act(s, A, { type: 'sell_building', space: 1 }));
     expect(s.properties[1]?.houses).toBe(1);
     expect(cash(s, A)).toBe(STARTING_CASH - 800 + 100);
+  });
+
+  it('your single city can be mortgaged while another player has houses in that colour', () => {
+    let s = give(give(game(), B, 1, 3), A, 4);
+    const b1 = s.properties[1];
+    if (b1) b1.houses = 2;
+    ({ state: s } = act(s, A, { type: 'mortgage', space: 4 }));
+    expect(s.properties[4]?.mortgaged).toBe(true);
+  });
+
+  it('owning every city of a colour doubles the basic rent, for all 8 colours', () => {
+    for (const g of Object.keys(GROUPS).map(Number) as GroupId[]) {
+      const [first, ...rest] = groupMembers(g);
+      if (!first) continue;
+      let s = give(game(), B, first.index);
+      expect(rentFor(s, first.index, 0)).toBe(first.rent[0]);
+      s = give(s, B, ...rest.map((c) => c.index));
+      expect(rentFor(s, first.index, 0)).toBe(first.rent[0] * 2);
+    }
   });
 
   it('cannot build on a mortgaged group or on someone else\'s city', () => {
