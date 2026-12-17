@@ -12,7 +12,6 @@ export * from './game/types';
 export * from './devPlayers';
 export * from './game/settings';
 export * from './game/rent';
-export * from './game/money';
 import type { RoomSettings } from './game/settings';
 import type { GameAction, GameEvent, GameView } from './game/types';
 
