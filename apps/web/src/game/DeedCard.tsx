@@ -102,7 +102,6 @@ export function DeedCard({ index, property, ownerName, onClose, variant = 'dialo
               <Row label="Mortgage value" value={rs(space.mortgage)} />
             </>
           )}
-          {space.kind === 'tax' && <p className="py-2 text-sm">Pay {rs(space.amount)} to the bank when you land here.</p>}
           {(space.kind === 'luck' || space.kind === 'fund') && <p className="py-2 text-sm">Draw a {space.name} card and do what it says.</p>}
           {space.kind === 'start' && <p className="py-2 text-sm">Collect ₹2,000 each time you pass.</p>}
           {space.kind === 'pause' && <p className="py-2 text-sm">Just visiting, or held until you roll doubles, pay ₹500 or use a pass.</p>}

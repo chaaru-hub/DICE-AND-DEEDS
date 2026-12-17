@@ -6,7 +6,11 @@ import {
   PAUSE_SPACE,
   START_SALARY,
   STARTING_CASH,
+  GROUPS,
+  SPACES,
   buildCheck,
+  groupMembers,
+  type GroupId,
   type GameAction,
   type GameEvent,
   type GameState,
@@ -140,10 +144,10 @@ describe('turns', () => {
     let state = game();
     state.decks.luck = ['luck-1', 'luck-11'];
     state.decks.fund = ['fund-1'];
-    ({ state } = act(state, A, { type: 'roll' }, dice([2, 2]))); // to 4: Toll
+    ({ state } = act(state, A, { type: 'roll' }, dice([5, 5]))); // to 10: PAUSE (visiting)
     expect(state.phase).toBe('roll');
     expect(state.doubles).toBe(1);
-    ({ state } = act(state, A, { type: 'roll' }, dice([3, 3]))); // to 10: PAUSE (visiting)
+    ({ state } = act(state, A, { type: 'roll' }, dice([5, 5]))); // to 20: REST
     expect(state.phase).toBe('roll');
     ({ state } = act(state, A, { type: 'roll' }, dice([4, 4])));
     expect(pos(state, A)).toBe(PAUSE_SPACE);
@@ -218,7 +222,7 @@ describe('rent', () => {
   });
 
   it('house rent follows the deed', () => {
-    const s = give(game(), B, 1, 3);
+    const s = give(game(), B, 1, 3, 4);
     const st = s.properties[1];
     if (st) st.houses = 3;
     expect(rentFor(s, 1, 0)).toBe(900);
@@ -230,59 +234,58 @@ describe('rent', () => {
 describe('building', () => {
   it('needs the whole group and builds evenly', () => {
     let s = give(game(), A, 1);
-    expect(refused(s, A, { type: 'build', space: 1 })).toBe('You need every city in the violet group first: Vadodara.');
+    expect(refused(s, A, { type: 'build', space: 1 })).toBe('You need every city in the violet group first: Vadodara, Ahmedabad.');
     s = give(s, A, 3);
+    expect(refused(s, A, { type: 'build', space: 1 })).toBe('You need every city in the violet group first: Ahmedabad.');
+    s = give(s, A, 4);
     ({ state: s } = act(s, A, { type: 'build', space: 1 }));
     expect(s.properties[1]?.houses).toBe(1);
     expect(cash(s, A)).toBe(STARTING_CASH - 200);
     expect(s.housesLeft).toBe(HOUSE_LIMIT - 1);
-    expect(refused(s, A, { type: 'build', space: 1 })).toBe('Build evenly: add to Vadodara first.');
+    expect(refused(s, A, { type: 'build', space: 1 })).toBe('Build evenly: add to Vadodara and Ahmedabad first.');
     ({ state: s } = act(s, A, { type: 'build', space: 3 }));
     expect(s.properties[3]?.houses).toBe(1);
   });
 
   it('the shared build check says what comes next and why not', () => {
-    let s = give(game(), A, 1, 3);
+    let s = give(game(), A, 1, 3, 4);
     expect(buildCheck(s, A, 1)).toMatchObject({ ok: true, kind: 'house', cost: 200 });
     expect(buildCheck(s, B, 1)).toMatchObject({ ok: false, reason: expect.stringMatching(/on your turn/) });
     expect(buildCheck(s, A, 5)).toMatchObject({ ok: false, reason: 'Only cities can have houses and hotels.' });
-    for (const i of [1, 3, 1, 3, 1, 3, 1, 3]) ({ state: s } = act(s, A, { type: 'build', space: i }));
+    for (let round = 0; round < 4; round++) for (const i of [1, 3, 4]) ({ state: s } = act(s, A, { type: 'build', space: i }));
     expect(buildCheck(s, A, 1)).toMatchObject({ ok: true, kind: 'hotel', cost: 500 });
     s = withCash(s, A, 100);
     expect(buildCheck(s, A, 1)).toMatchObject({ ok: false, kind: 'hotel', reason: 'You do not have enough cash.' });
   });
 
   it('a hotel replaces four houses', () => {
-    let s = give(game(), A, 1, 3);
+    let s = give(game(), A, 1, 3, 4);
     for (let i = 0; i < 4; i++) {
-      ({ state: s } = act(s, A, { type: 'build', space: 1 }));
-      ({ state: s } = act(s, A, { type: 'build', space: 3 }));
+      for (const space of [1, 3, 4]) ({ state: s } = act(s, A, { type: 'build', space }));
     }
-    expect(s.housesLeft).toBe(HOUSE_LIMIT - 8);
+    expect(s.housesLeft).toBe(HOUSE_LIMIT - 12);
     ({ state: s } = act(s, A, { type: 'build', space: 1 }));
     expect(s.properties[1]?.houses).toBe(5);
     expect(s.hotelsLeft).toBe(HOTEL_LIMIT - 1);
-    expect(s.housesLeft).toBe(HOUSE_LIMIT - 4);
-    expect(cash(s, A)).toBe(STARTING_CASH - 8 * 200 - 500);
+    expect(s.housesLeft).toBe(HOUSE_LIMIT - 8);
+    expect(cash(s, A)).toBe(STARTING_CASH - 12 * 200 - 500);
     expect(refused(s, A, { type: 'build', space: 1 })).toMatch(/already has a hotel/);
   });
 
   it('sells evenly for half the cost', () => {
-    let s = give(game(), A, 1, 3);
-    ({ state: s } = act(s, A, { type: 'build', space: 1 }));
-    ({ state: s } = act(s, A, { type: 'build', space: 3 }));
-    ({ state: s } = act(s, A, { type: 'build', space: 1 }));
+    let s = give(game(), A, 1, 3, 4);
+    for (const space of [1, 3, 4, 1]) ({ state: s } = act(s, A, { type: 'build', space }));
     expect(refused(s, A, { type: 'sell_building', space: 3 })).toMatch(/evenly/);
     ({ state: s } = act(s, A, { type: 'sell_building', space: 1 }));
     expect(s.properties[1]?.houses).toBe(1);
-    expect(cash(s, A)).toBe(STARTING_CASH - 600 + 100);
+    expect(cash(s, A)).toBe(STARTING_CASH - 800 + 100);
   });
 
   it('cannot build on a mortgaged group or on someone else\'s city', () => {
-    let s = give(game(), A, 1, 3);
+    let s = give(game(), A, 1, 3, 4);
     ({ state: s } = act(s, A, { type: 'mortgage', space: 3 }));
     expect(refused(s, A, { type: 'build', space: 1 })).toMatch(/Unmortgage/);
-    s = give(game(), B, 1, 3);
+    s = give(game(), B, 1, 3, 4);
     expect(refused(s, A, { type: 'build', space: 1 })).toMatch(/do not own/);
   });
 });
@@ -308,7 +311,7 @@ describe('house rules', () => {
   });
 
   it('uneven building is allowed when build evenly is off', () => {
-    let s = give(withRules({ buildEvenly: false }), A, 1, 3);
+    let s = give(withRules({ buildEvenly: false }), A, 1, 3, 4);
     ({ state: s } = act(s, A, { type: 'build', space: 1 }));
     ({ state: s } = act(s, A, { type: 'build', space: 1 }));
     expect(s.properties[1]?.houses).toBe(2);
@@ -334,16 +337,19 @@ describe('mortgages', () => {
   });
 
   it('sell buildings before mortgaging a group', () => {
-    let s = give(game(), A, 1, 3);
+    let s = give(game(), A, 1, 3, 4);
     ({ state: s } = act(s, A, { type: 'build', space: 1 }));
     expect(refused(s, A, { type: 'mortgage', space: 3 })).toMatch(/Sell the buildings/);
   });
 });
 
 describe('spaces', () => {
-  it('Toll charges ₹1,500', () => {
-    const { state } = act(game(), A, { type: 'roll' }, dice([1, 3]));
-    expect(cash(state, A)).toBe(STARTING_CASH - 1500);
+  it('every colour has three cities, and there are no tax spaces', () => {
+    for (const g of Object.keys(GROUPS).map(Number) as GroupId[]) expect(groupMembers(g)).toHaveLength(3);
+    expect(SPACES.filter((sp) => sp.kind === 'city')).toHaveLength(24);
+    expect(SPACES).toHaveLength(40);
+    expect(SPACES[4]).toMatchObject({ kind: 'city', name: 'Ahmedabad', group: 1, price: 800 });
+    expect(SPACES[38]).toMatchObject({ kind: 'city', name: 'Kolkata', group: 8, price: 3500 });
   });
 
   it('DETOUR sends you to PAUSE without passing START', () => {
@@ -503,7 +509,7 @@ describe('cards', () => {
   });
 
   it('repairs charge per house and hotel', () => {
-    const s = give(onCard('fund', 'fund-7'), A, 1, 3);
+    const s = give(onCard('fund', 'fund-7'), A, 1, 3, 4);
     const st1 = s.properties[1];
     const st3 = s.properties[3];
     if (st1) st1.houses = 2;
@@ -526,7 +532,7 @@ describe('cards', () => {
 
 describe('debt and bankruptcy', () => {
   function owesHotelRent(): GameState {
-    let s = give(game([A, B, C]), B, 1, 3);
+    let s = give(game([A, B, C]), B, 1, 3, 4);
     const st = s.properties[1];
     if (st) st.houses = 5;
     s = withCash(s, A, 1000);
@@ -576,8 +582,10 @@ describe('debt and bankruptcy', () => {
       st.mortgaged = false;
     }
     s.housesLeft -= 2;
-    s = at(s, A, 1);
-    let { state } = act(s, A, { type: 'roll' }, dice([1, 2])); // 1 -> 4 Toll ₹1,500
+    s = at(s, A, 5);
+    s.decks.fund = ['fund-5']; // Hospital bill: pay the bank ₹1,000
+    let { state } = act(s, A, { type: 'roll' }, dice([1, 1])); // 5 -> 7 City Fund
+    ({ state } = act(state, A, { type: 'draw_card' }));
     expect(state.phase).toBe('debt');
     ({ state } = act(state, A, { type: 'bankrupt' }));
     expect(state.properties[6]).toEqual({ owner: null, houses: 0, mortgaged: false });
@@ -585,7 +593,7 @@ describe('debt and bankruptcy', () => {
   });
 
   it('the last player standing wins', () => {
-    const poor = withCash(at(give(game(), B, 1, 3), A, 38), A, 0);
+    const poor = withCash(at(give(game(), B, 1, 3, 4), A, 38), A, 0);
     const st = poor.properties[1];
     if (st) st.houses = 5;
     let { state } = act(poor, A, { type: 'roll' }, dice([1, 2]));
@@ -642,7 +650,7 @@ describe('leaving, time limit, and playing for absent players', () => {
   });
 
   function hotelDebt(withMumbai: boolean): GameState {
-    let s = give(withCash(at(game([A, B, C]), A, 38), A, 0), B, 1, 3);
+    let s = give(withCash(at(game([A, B, C]), A, 38), A, 0), B, 1, 3, 4);
     const st = s.properties[1];
     if (st) st.houses = 5;
     if (withMumbai) s = give(s, A, 39);

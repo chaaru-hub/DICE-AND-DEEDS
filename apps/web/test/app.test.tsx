@@ -42,7 +42,7 @@ describe('App routes', () => {
   it('shows a signed-out visitor the intro page', () => {
     renderAt('/', signedOut);
     expect(screen.getByRole('heading', { name: 'Roll. Buy. Build.' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '22 cities, 8 colour groups' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '24 cities, 8 colour groups' })).toBeInTheDocument();
     expect(screen.getByText('Bhopal, Indore, Nagpur')).toBeInTheDocument();
   });
 

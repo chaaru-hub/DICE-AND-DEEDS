@@ -110,7 +110,7 @@ export function Landing() {
           {(
             [
               ['2 to 8', 'players per room'],
-              ['22', 'Indian cities to own'],
+              ['24', 'Indian cities to own'],
               ['4', 'build stages, then a hotel'],
               ['3D', 'board you can orbit and zoom'],
             ] as const
@@ -153,7 +153,7 @@ export function Landing() {
       </Section>
 
       {/* Cities */}
-      <Section id="cities" title="22 cities, 8 colour groups">
+      <Section id="cities" title="24 cities, 8 colour groups">
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {(Object.keys(GROUPS).map(Number) as GroupId[]).map((g) => (
             <li key={g} className="overflow-hidden rounded-xl border border-line bg-surface">

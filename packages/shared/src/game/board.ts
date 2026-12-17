@@ -11,7 +11,8 @@ export const PAUSE_SPACE = 10;
 export const DETOUR_SPACE = 30;
 export const PAUSE_FINE = 500;
 export const MAX_PAUSE_TURNS = 3;
-export const HOUSE_LIMIT = 32;
+/** More houses since every colour has three cities (24 in all). */
+export const HOUSE_LIMIT = 36;
 export const HOTEL_LIMIT = 12;
 /** Unmortgaging costs the mortgage value plus 10%. */
 export const MORTGAGE_INTEREST = 0.1;
@@ -65,12 +66,6 @@ export interface UtilitySpace {
   price: number;
   mortgage: number;
 }
-export interface TaxSpace {
-  kind: 'tax';
-  index: number;
-  name: string;
-  amount: number;
-}
 export interface CardSpace {
   kind: 'luck' | 'fund';
   index: number;
@@ -82,7 +77,7 @@ export interface CornerSpace {
   name: string;
 }
 
-export type Space = CitySpace | MetroSpace | UtilitySpace | TaxSpace | CardSpace | CornerSpace;
+export type Space = CitySpace | MetroSpace | UtilitySpace | CardSpace | CornerSpace;
 export type OwnableSpace = CitySpace | MetroSpace | UtilitySpace;
 
 const HOUSE = 200;
@@ -97,6 +92,7 @@ const luck = (index: number): CardSpace => ({ kind: 'luck', index, name: 'Lucky 
 const fund = (index: number): CardSpace => ({ kind: 'fund', index, name: 'City Fund' });
 
 const R_VIOLET: RentTable = [20, 100, 300, 900, 1600, 2500];
+const R_VIOLET_TOP: RentTable = [25, 125, 375, 1125, 2000, 3125];
 const R_BLUE: RentTable = [30, 150, 450, 1350, 2400, 3750];
 const R_BLUE_TOP: RentTable = [40, 200, 600, 1800, 3200, 5000];
 const R_TEAL: RentTable = [50, 250, 750, 2250, 4000, 6250];
@@ -115,7 +111,7 @@ export const SPACES: readonly Space[] = [
   city(1, 'Surat', 1, 600, R_VIOLET, 300),
   luck(2),
   city(3, 'Vadodara', 1, 600, R_VIOLET, 300),
-  { kind: 'tax', index: 4, name: 'Toll', amount: 1500 },
+  city(4, 'Ahmedabad', 1, 800, R_VIOLET_TOP, 400),
   metro(5, 'Metro West'),
   city(6, 'Agra', 2, 1000, R_BLUE, 500),
   fund(7),
@@ -149,7 +145,7 @@ export const SPACES: readonly Space[] = [
   metro(35, 'Metro South'),
   luck(36),
   city(37, 'Delhi', 8, 3500, R_DELHI, 1750),
-  { kind: 'tax', index: 38, name: 'Surcharge', amount: 1000 },
+  city(38, 'Kolkata', 8, 3500, R_DELHI, 1750),
   city(39, 'Mumbai', 8, 4000, R_MUMBAI, 2000),
 ];
 

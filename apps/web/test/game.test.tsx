@@ -210,11 +210,12 @@ describe('game space', () => {
     const g = game({ phase: 'end' });
     g.properties[1] = { owner: ME, houses: 1, mortgaged: false }; // Surat
     g.properties[3] = { owner: ME, houses: 0, mortgaged: false }; // Vadodara
+    g.properties[4] = { owner: ME, houses: 0, mortgaged: false }; // Ahmedabad
     g.properties[11] = { owner: ME, houses: 0, mortgaged: false }; // Bhopal (teal group not complete)
     const c = show(g);
     const panel = screen.getByRole('region', { name: 'BUILD' });
     const cities = within(panel).getByRole('radiogroup', { name: 'City to build on' });
-    expect(within(cities).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Surat', 'Vadodara', 'Bhopal']);
+    expect(within(cities).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Surat', 'Vadodara', 'Ahmedabad', 'Bhopal']);
     // It opens on a city you can build on: Vadodara is behind, so build evenly there.
     expect(within(cities).getByRole('radio', { name: 'Vadodara' })).toBeChecked();
     expect(within(panel).getByText('Ready: you can build a house.')).toBeInTheDocument();
@@ -224,7 +225,7 @@ describe('game space', () => {
 
     await userEvent.click(within(cities).getByRole('radio', { name: 'Surat' }));
     expect(within(panel).getByRole('img', { name: 'Surat: 1 house' })).toBeInTheDocument();
-    expect(within(panel).getByText('Build evenly: add to Vadodara first.')).toBeInTheDocument();
+    expect(within(panel).getByText('Build evenly: add to Vadodara and Ahmedabad first.')).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'House ₹200' })).toBeDisabled();
 
     await userEvent.click(within(cities).getByRole('radio', { name: 'Bhopal' }));
@@ -235,6 +236,7 @@ describe('game space', () => {
     const g = game({ phase: 'roll' });
     g.properties[1] = { owner: ME, houses: 4, mortgaged: false };
     g.properties[3] = { owner: ME, houses: 4, mortgaged: false };
+    g.properties[4] = { owner: ME, houses: 4, mortgaged: false };
     const c = show(g);
     const panel = screen.getByRole('region', { name: 'BUILD' });
     expect(within(panel).getByText('Ready: you can build the hotel.')).toBeInTheDocument();
@@ -252,6 +254,7 @@ describe('game space', () => {
     const g = game();
     g.properties[39] = { owner: BOB, houses: 0, mortgaged: false };
     g.properties[37] = { owner: BOB, houses: 0, mortgaged: false };
+    g.properties[38] = { owner: BOB, houses: 0, mortgaged: false };
     const p = g.players[0];
     if (p) p.position = 39;
     show(g);

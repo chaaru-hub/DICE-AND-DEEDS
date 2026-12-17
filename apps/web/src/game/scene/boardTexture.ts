@@ -211,9 +211,6 @@ export function drawBoard(): HTMLCanvasElement {
     } else if (space.kind === 'utility') {
       ik = space.name === 'Power' ? 'power' : 'water';
       price = formatRupees(space.price);
-    } else if (space.kind === 'tax') {
-      ik = 'toll';
-      price = `Pay ${formatRupees(space.amount)}`;
     }
 
     let fs = 13;

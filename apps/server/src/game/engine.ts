@@ -286,9 +286,6 @@ function land(ctx: Ctx, playerId: string, rentMultiplier = 1): void {
     case 'detour':
       sendToPause(ctx, playerId);
       return;
-    case 'tax':
-      charge(ctx, playerId, space.amount, null, space.name);
-      return;
     case 'luck':
     case 'fund':
       // The player draws it themselves by clicking the stack on the board.

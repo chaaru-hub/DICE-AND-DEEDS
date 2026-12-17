@@ -81,7 +81,7 @@ describe('winner screen', () => {
     const standings = within(screen.getByRole('region', { name: 'FINAL STANDINGS' })).getAllByRole('listitem');
     expect(standings.map((li) => li.textContent)).toEqual(['1MMira₹22,350', '2AArjun (you)₹21,350', '3KKabirBankrupt']);
 
-    expect(screen.getByText('3 of 22')).toBeInTheDocument(); // Surat, Vadodara and Agra; Metro West is not a city
+    expect(screen.getByText('3 of 24')).toBeInTheDocument(); // Surat, Vadodara and Agra; Metro West is not a city
     expect(screen.getByText('₹14,300')).toBeInTheDocument();
     expect(screen.getByText('Rent collected by Mira')).toBeInTheDocument();
   });

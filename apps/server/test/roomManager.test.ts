@@ -282,11 +282,12 @@ describe('RoomManager game', () => {
 
   it('the time limit ends the game and the richest player wins', async () => {
     vi.useFakeTimers();
-    const { rooms, db, queue } = await startedGame({ gameTimeLimitMs: 60_000, rng: dice([1, 2], [1, 3]) });
+    const { rooms, db, queue } = await startedGame({ gameTimeLimitMs: 60_000, rng: dice([1, 2], [1, 2]) });
     rooms.gameAction('alice', { type: 'roll' }); // 3: Vadodara
-    rooms.gameAction('alice', { type: 'decline' });
+    rooms.gameAction('alice', { type: 'buy' }); // ₹600
     rooms.gameAction('alice', { type: 'end_turn' });
-    rooms.gameAction('bob', { type: 'roll' }); // 4: Toll, pays ₹1,500
+    rooms.gameAction('bob', { type: 'roll' }); // 3: Vadodara, alice's
+    rooms.gameAction('bob', { type: 'pay_rent' }); // ₹20 to alice
     vi.advanceTimersByTime(60_000);
     await vi.runAllTimersAsync();
     await queue.drain();
@@ -295,9 +296,9 @@ describe('RoomManager game', () => {
     expect(end.reason).toBe('time_limit');
     expect(end.winnerId).toBe('alice');
     expect(end.results.map((r) => [r.player_id, r.placement, r.final_cash])).toEqual([
-      ['alice', 1, 20000],
+      ['alice', 1, 19420], // worth ₹20,020 with Vadodara
       ['carol', 2, 20000],
-      ['bob', 3, 18500],
+      ['bob', 3, 19980],
     ]);
   });
 

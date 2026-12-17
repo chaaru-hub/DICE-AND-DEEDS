@@ -446,7 +446,6 @@ function SpaceCard({ game, index, ownerName, onDeed }: { game: GameView; index: 
     accent = GROUPS[space.group].color;
   } else if (space.kind === 'metro') kind = 'METRO LINE';
   else if (space.kind === 'utility') kind = 'UTILITY';
-  else if (space.kind === 'tax') kind = 'TAX';
   else if (space.kind === 'luck' || space.kind === 'fund') kind = 'CARD';
   else kind = 'CORNER';
 
@@ -458,7 +457,7 @@ function SpaceCard({ game, index, ownerName, onDeed }: { game: GameView; index: 
     else rows.push(['Rent', space.kind === 'city' ? rs(space.rent[0]) : rs(250)]);
     if (space.kind === 'city' && st && st.houses > 0) rows.push(['Buildings', st.houses === 5 ? 'Hotel' : `${st.houses} house${st.houses > 1 ? 's' : ''}`]);
     rows.push(['Status', st?.owner ? `${ownerName(st.owner)}${st.mortgaged ? ' · mortgaged' : ''}` : 'Available']);
-  } else if (space.kind === 'tax') rows.push(['Pay', rs(space.amount)]);
+  }
 
   return (
     <section aria-label="Space" className="overflow-hidden rounded-2xl border border-line bg-surface">
