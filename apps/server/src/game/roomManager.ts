@@ -3,6 +3,8 @@ import {
   MAX_PLAYERS,
   MIN_PLAYERS,
   cleanSettings,
+  PLAY_SECONDS,
+  ROLL_SECONDS,
   cashPerPlayer,
   rulesOf,
   toView,
@@ -56,6 +58,10 @@ interface Room {
   turnDeadline: number | null;
   /** Whose turn the running timer is for. */
   timerPlayer: string | null;
+  /** Which part of the turn: 10 s to roll, then 40 s to play. */
+  timerStage: 'roll' | 'play' | null;
+  /** Epoch ms when the game ends on time. */
+  gameEndsAt: number | null;
   game: GameState | null;
   settings: RoomSettings;
 }
@@ -67,7 +73,7 @@ export interface RoomManagerOptions {
   now?: () => Date;
   newId?: () => string;
   newCode?: () => string;
-  /** 0 disables the time limit. */
+  /** Overrides the room's own game length (1 or 2 hours); for tests. 0 or unset uses the room's. */
   gameTimeLimitMs?: number;
   /** How long a waiting room with nobody connected survives. */
   emptyWaitingRoomGraceMs?: number;
@@ -183,6 +189,8 @@ export class RoomManager {
         turnTimer: null,
         turnDeadline: null,
         timerPlayer: null,
+        timerStage: null,
+        gameEndsAt: null,
         game: null,
         settings: cleanSettings(payload.settings),
       };
@@ -314,12 +322,13 @@ export class RoomManager {
     );
     this.write(room, 'startGame', () => this.options.db.startGame(room.id, at));
 
-    if (this.gameTimeLimitMs > 0) {
-      room.timeLimitTimer = setTimeout(() => {
-        room.timeLimitTimer = null;
-        this.finish(room, 'time_limit');
-      }, this.gameTimeLimitMs);
-    }
+    // The game runs for the room's 1 or 2 hours; then the richest player wins.
+    const limitMs = this.gameTimeLimitMs > 0 ? this.gameTimeLimitMs : room.settings.gameMinutes * 60_000;
+    room.gameEndsAt = Date.now() + limitMs;
+    room.timeLimitTimer = setTimeout(() => {
+      room.timeLimitTimer = null;
+      this.finish(room, 'time_limit');
+    }, limitMs);
     this.armTurnTimer(room);
     this.emitState(room);
     this.emitEvents(room, [{ type: 'turn', playerId: room.game.current }]);
@@ -456,31 +465,49 @@ export class RoomManager {
     this.safely('onGameEvents', () => this.options.onGameEvents?.(room.code, events));
   }
 
-  /** Gives the current player a deadline; when it passes, their turn is played for them. */
   /**
-   * One deadline per turn: it is kept while the same player keeps acting, and
-   * set again when the turn passes or (force) the player connects or drops.
+   * Every turn has two deadlines: 10 seconds to roll, then 40 seconds to play
+   * the rest of the turn. A deadline is kept while the player acts within the
+   * same stage, and set again when the stage or the player changes, or
+   * (force) when the player connects or drops. A disconnected player gets the
+   * shorter offline deadline.
    */
   private armTurnTimer(room: Room, force = false): void {
-    const turnOf = room.game?.current ?? null;
-    if (!force && room.turnTimer && room.timerPlayer === turnOf && room.game?.phase !== 'over') return;
+    const game = room.game;
+    const turnOf = game?.current ?? null;
+    const stage: 'roll' | 'play' = game?.phase === 'roll' ? 'roll' : 'play';
+    if (!force && room.turnTimer && room.timerPlayer === turnOf && room.timerStage === stage && game?.phase !== 'over') return;
     room.timerPlayer = turnOf;
+    room.timerStage = stage;
     if (room.turnTimer) clearTimeout(room.turnTimer);
     room.turnTimer = null;
     room.turnDeadline = null;
-    if (room.status !== 'playing' || !room.game || room.game.phase === 'over') return;
-    const current = room.players.get(room.game.current);
+    if (room.status !== 'playing' || !game || game.phase === 'over') {
+      room.timerStage = null;
+      return;
+    }
+    const current = room.players.get(game.current);
     const online = (current?.sockets.size ?? 0) > 0;
-    // The room's turn timer applies to connected players (0 = no timer);
-    // a disconnected player always gets the short offline deadline.
-    const ms = online ? room.settings.turnTimerSec * 1000 : this.offlineTurnTimeoutMs;
-    if (ms <= 0) return;
+    const stageMs = (stage === 'roll' ? ROLL_SECONDS : PLAY_SECONDS) * 1000;
+    const ms = online ? stageMs : Math.min(stageMs, this.offlineTurnTimeoutMs);
     room.turnDeadline = Date.now() + ms;
     room.turnTimer = setTimeout(() => {
       room.turnTimer = null;
       room.turnDeadline = null;
-      this.playForAbsent(room);
+      if (stage === 'roll') this.rollForAbsent(room);
+      else this.playForAbsent(room);
     }, ms);
+  }
+
+  /** Out of time to roll: the dice are rolled for the player, who then has the 40 seconds to play. */
+  private rollForAbsent(room: Room): void {
+    const game = room.game;
+    if (room.status !== 'playing' || !game || game.phase !== 'roll') return;
+    const result = autoAct(game, this.rng);
+    if (!result.ok) return;
+    this.commit(room, result);
+    // Still in the roll stage (e.g. stayed in PAUSE): start its clock again.
+    if (room.status === 'playing' && room.game?.phase === 'roll' && room.game.current === game.current) this.armTurnTimer(room, true);
   }
 
   private playForAbsent(room: Room): void {
@@ -593,6 +620,8 @@ export class RoomManager {
       game: room.game ? toView(room.game) : null,
       settings: room.settings,
       turnDeadline: room.turnDeadline,
+      turnStage: room.turnDeadline ? room.timerStage : null,
+      gameEndsAt: room.status === 'playing' ? room.gameEndsAt : null,
       players: [...room.players.values()]
         .sort((a, b) => a.seat - b.seat)
         .map((p) => ({

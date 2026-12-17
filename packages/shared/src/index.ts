@@ -68,6 +68,10 @@ export interface RoomView {
   settings: RoomSettings;
   /** When the current turn will be played automatically (epoch ms), if timed. */
   turnDeadline: number | null;
+  /** Which part of the turn the deadline is for: rolling (10 s) or playing (40 s). */
+  turnStage: 'roll' | 'play' | null;
+  /** Epoch ms when the game ends on time (richest player wins), once it has started. */
+  gameEndsAt: number | null;
 }
 
 export interface GameOverPlayer {

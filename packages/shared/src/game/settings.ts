@@ -1,9 +1,29 @@
 /** Choices the host makes when creating a room. */
 
 /** The total money the bank hands out at the start, shared equally between the players. */
-export const TOTAL_CASH_OPTIONS = [40_000, 60_000, 80_000, 100_000, 120_000] as const;
-export const TURN_TIMER_OPTIONS = [0, 30, 60, 90] as const;
-export type TurnTimer = (typeof TURN_TIMER_OPTIONS)[number];
+export const TOTAL_CASH_OPTIONS = [10_000, 20_000, 30_000] as const;
+/** A custom total: whole ₹1,000s within this range. */
+export const CUSTOM_CASH_MIN = 5_000;
+export const CUSTOM_CASH_MAX = 500_000;
+export const CUSTOM_CASH_STEP = 1_000;
+
+export function isValidTotalCash(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= CUSTOM_CASH_MIN &&
+    value <= CUSTOM_CASH_MAX &&
+    value % CUSTOM_CASH_STEP === 0
+  );
+}
+
+/** How long a game can run; when time is up the richest player wins. */
+export const GAME_LENGTH_OPTIONS = [60, 120] as const;
+export type GameLength = (typeof GAME_LENGTH_OPTIONS)[number];
+
+/** Every turn: this long to roll the dice, then this long to finish the turn. */
+export const ROLL_SECONDS = 10;
+export const PLAY_SECONDS = 40;
 
 /** Rule switches the engine understands. */
 export interface GameRules {
@@ -20,8 +40,8 @@ export interface RoomSettings extends GameRules {
   name: string;
   /** Total money shared between the players when the game starts. */
   totalCash: number;
-  /** Seconds per turn; 0 means no timer. */
-  turnTimerSec: TurnTimer;
+  /** Minutes the game runs before the richest player wins. */
+  gameMinutes: GameLength;
 }
 
 export const DEFAULT_RULES: GameRules = {
@@ -33,8 +53,8 @@ export const DEFAULT_RULES: GameRules = {
 
 export const DEFAULT_SETTINGS: RoomSettings = {
   name: '',
-  totalCash: 60_000,
-  turnTimerSec: 60,
+  totalCash: 30_000,
+  gameMinutes: 60,
   ...DEFAULT_RULES,
 };
 
@@ -74,13 +94,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function cleanSettings(input: unknown): RoomSettings {
   const s = isRecord(input) ? input : {};
   const bool = (key: keyof GameRules): boolean => (typeof s[key] === 'boolean' ? (s[key] as boolean) : DEFAULT_RULES[key]);
-  const cash = TOTAL_CASH_OPTIONS.find((c) => c === s.totalCash) ?? DEFAULT_SETTINGS.totalCash;
-  const timer = TURN_TIMER_OPTIONS.find((t) => t === s.turnTimerSec) ?? DEFAULT_SETTINGS.turnTimerSec;
+  const cash = isValidTotalCash(s.totalCash) ? s.totalCash : DEFAULT_SETTINGS.totalCash;
+  const minutes = GAME_LENGTH_OPTIONS.find((m) => m === s.gameMinutes) ?? DEFAULT_SETTINGS.gameMinutes;
   const name = typeof s.name === 'string' ? s.name.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
   return {
     name,
     totalCash: cash,
-    turnTimerSec: timer,
+    gameMinutes: minutes,
     doubleRentOnGroups: bool('doubleRentOnGroups'),
     mortgagesAllowed: bool('mortgagesAllowed'),
     buildEvenly: bool('buildEvenly'),

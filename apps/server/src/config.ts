@@ -4,7 +4,6 @@ export interface ServerConfig {
   port: number;
   clientOrigin: string;
   /** 0 disables the time limit. */
-  gameTimeLimitMs: number;
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -31,6 +30,5 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     serviceRoleKey: required(env, 'SUPABASE_SERVICE_ROLE_KEY'),
     port: integer(env, 'PORT', 3001),
     clientOrigin: env.CLIENT_ORIGIN?.trim() || 'http://localhost:5173',
-    gameTimeLimitMs: integer(env, 'GAME_TIME_LIMIT_MINUTES', 90) * 60_000,
   };
 }

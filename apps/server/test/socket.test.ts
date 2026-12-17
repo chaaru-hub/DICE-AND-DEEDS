@@ -144,9 +144,9 @@ describe('socket server', () => {
     const alice = await connect('token-alice');
     const res: Ack<RoomView> = await alice.emitWithAck('room:create', {
       maxPlayers: 3,
-      settings: { name: "Alice's table", totalCash: 80000, turnTimerSec: 90, doubleSalaryOnStart: true },
+      settings: { name: "Alice's table", totalCash: 20000, gameMinutes: 120, doubleSalaryOnStart: true },
     });
-    expect(res.ok && res.data.settings).toMatchObject({ name: "Alice's table", totalCash: 80000, turnTimerSec: 90, doubleSalaryOnStart: true });
+    expect(res.ok && res.data.settings).toMatchObject({ name: "Alice's table", totalCash: 20000, gameMinutes: 120, doubleSalaryOnStart: true });
     expect(res.ok && res.data.maxPlayers).toBe(3);
   });
 

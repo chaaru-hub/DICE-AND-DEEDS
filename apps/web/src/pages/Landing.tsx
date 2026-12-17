@@ -33,7 +33,7 @@ const FEATURES: { color: string; title: string; text: string }[] = [
   { color: '#7B5CFF', title: 'A 3D board', text: 'Orbit the whole board, roll real 3D dice and watch houses grow on your cities.' },
   { color: '#1FB5A6', title: 'Online rooms', text: 'Create a room, share a six-letter code, and reconnect if your signal drops.' },
   { color: '#FFC60A', title: 'Build and upgrade', text: 'Own a colour group, then build up to four houses and a hotel to raise the rent.' },
-  { color: '#F2545B', title: 'Your table, your rules', text: 'Pick starting cash, a turn timer and house rules before the first roll.' },
+  { color: '#F2545B', title: 'Your table, your rules', text: 'Pick the money, a 1 or 2 hour game and house rules before the first roll.' },
 ];
 
 const STEPS: { n: string; color: string; title: string; text: string }[] = [

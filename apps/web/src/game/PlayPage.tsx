@@ -5,9 +5,15 @@ import {
   MIN_PLAYERS,
   PAWNS,
   RULE_LABELS,
+  CUSTOM_CASH_MAX,
+  CUSTOM_CASH_MIN,
+  CUSTOM_CASH_STEP,
+  GAME_LENGTH_OPTIONS,
+  PLAY_SECONDS,
+  ROLL_SECONDS,
   TOTAL_CASH_OPTIONS,
-  TURN_TIMER_OPTIONS,
   cashPerPlayer,
+  isValidTotalCash,
   formatRupees,
   type Ack,
   type GameOverView,
@@ -29,10 +35,11 @@ import { useGame, type GameClient } from './useGame';
 const PLAYER_COUNTS = Array.from({ length: MAX_PLAYERS - MIN_PLAYERS + 1 }, (_, i) => i + MIN_PLAYERS);
 const RULE_KEYS = Object.keys(RULE_LABELS) as (keyof GameRules)[];
 
-const timerText = (sec: number) => (sec === 0 ? 'Off' : `${sec} sec`);
+export const lengthText = (minutes: number) => (minutes === 60 ? '1 hour' : `${minutes / 60} hours`);
+export const TURN_TIME_TEXT = `${ROLL_SECONDS} s to roll · ${PLAY_SECONDS} s to play`;
 const rulesOn = (s: RoomSettings) => RULE_KEYS.filter((k) => s[k]).length;
 export const roomSummary = (players: number, s: RoomSettings) =>
-  `${players} players · ${formatRupees(s.totalCash)} shared · ${s.turnTimerSec ? `${s.turnTimerSec} sec turns` : 'no turn timer'} · ${rulesOn(s)} rules on`;
+  `${players} players · ${formatRupees(s.totalCash)} shared · ${lengthText(s.gameMinutes)} game · ${rulesOn(s)} rules on`;
 
 function TopBar({ right }: { right?: ReactNode }) {
   return (
@@ -338,6 +345,12 @@ function RoomSetup({ client, pawn, initialPlayers, onCancel }: { client: GameCli
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<RoomSettings>) => setSettings((s) => ({ ...s, ...patch }));
+  // Custom money: typed in by the host, used once it is a valid amount.
+  const [custom, setCustom] = useState(false);
+  const [customText, setCustomText] = useState('');
+  const customValue = Number(customText.replace(/[^0-9]/g, ''));
+  const customOk = isValidTotalCash(customValue);
+  const cashOk = !custom || customOk;
 
   const create = async () => {
     setBusy(true);
@@ -371,15 +384,68 @@ function RoomSetup({ client, pawn, initialPlayers, onCancel }: { client: GameCli
           <Card dot="#FFC60A" title="Money and time">
             <div>
               <Label>Total money</Label>
-              <Segmented label="Total money" options={TOTAL_CASH_OPTIONS} value={settings.totalCash as (typeof TOTAL_CASH_OPTIONS)[number]} onChange={(v) => set({ totalCash: v })} render={formatRupees} />
-              <p className="mt-2 text-xs text-ink-soft">
-                Shared equally between the players when the game starts: {formatRupees(cashPerPlayer(settings.totalCash, MIN_PLAYERS))} each with {MIN_PLAYERS} players
-                {maxPlayers > MIN_PLAYERS && <>, {formatRupees(cashPerPlayer(settings.totalCash, maxPlayers))} each with {maxPlayers}</>}.
-              </p>
+              <Segmented<number | 'custom'>
+                label="Total money"
+                options={[...TOTAL_CASH_OPTIONS, 'custom']}
+                value={custom ? 'custom' : settings.totalCash}
+                onChange={(v) => {
+                  if (v === 'custom') {
+                    setCustom(true);
+                    if (customOk) set({ totalCash: customValue });
+                  } else {
+                    setCustom(false);
+                    set({ totalCash: v });
+                  }
+                }}
+                render={(v) => (v === 'custom' ? 'Custom' : formatRupees(v))}
+              />
+              {custom && (
+                <div className="mt-2">
+                  <label htmlFor="custom-cash" className="sr-only">
+                    Custom total money in rupees
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold">₹</span>
+                    <input
+                      id="custom-cash"
+                      autoFocus
+                      inputMode="numeric"
+                      placeholder="e.g. 50000"
+                      value={customText}
+                      onChange={(e) => {
+                        const text = e.target.value.replace(/[^0-9]/g, '').slice(0, 7);
+                        setCustomText(text);
+                        const n = Number(text);
+                        if (isValidTotalCash(n)) set({ totalCash: n });
+                      }}
+                      aria-invalid={customText !== '' && !customOk}
+                      aria-describedby="custom-cash-hint"
+                      className={`${inputClass} max-w-48`}
+                    />
+                  </div>
+                  <p id="custom-cash-hint" className={`mt-1 text-xs ${customText !== '' && !customOk ? 'text-danger' : 'text-ink-soft'}`}>
+                    {formatRupees(CUSTOM_CASH_MIN)} to {formatRupees(CUSTOM_CASH_MAX)}, in whole {formatRupees(CUSTOM_CASH_STEP)}s.
+                  </p>
+                </div>
+              )}
+              {cashOk && (
+                <p className="mt-2 text-xs text-ink-soft">
+                  Shared equally between the players when the game starts: {formatRupees(cashPerPlayer(settings.totalCash, MIN_PLAYERS))} each with {MIN_PLAYERS} players
+                  {maxPlayers > MIN_PLAYERS && <>, {formatRupees(cashPerPlayer(settings.totalCash, maxPlayers))} each with {maxPlayers}</>}.
+                </p>
+              )}
             </div>
             <div>
-              <Label>Turn timer</Label>
-              <Segmented label="Turn timer" options={TURN_TIMER_OPTIONS} value={settings.turnTimerSec} onChange={(v) => set({ turnTimerSec: v })} render={timerText} />
+              <Label>Game length</Label>
+              <Segmented label="Game length" options={GAME_LENGTH_OPTIONS} value={settings.gameMinutes} onChange={(v) => set({ gameMinutes: v })} render={lengthText} />
+              <p className="mt-2 text-xs text-ink-soft">When time is up, every player's cash, cities and buildings are added up and the richest player wins.</p>
+            </div>
+            <div>
+              <Label>Turn time</Label>
+              <p className="text-sm">
+                <span className="font-semibold">{ROLL_SECONDS} seconds</span> to roll the dice, then <span className="font-semibold">{PLAY_SECONDS} seconds</span> to finish the turn.
+              </p>
+              <p className="mt-1 text-xs text-ink-soft">If time runs out, the game rolls or finishes the turn for that player (it never buys).</p>
             </div>
           </Card>
 
@@ -399,7 +465,7 @@ function RoomSetup({ client, pawn, initialPlayers, onCancel }: { client: GameCli
         </div>
 
         <TablePanel code={null} settings={settings} maxPlayers={maxPlayers} seats={[{ name: myName, seat: 0 }]}>
-          <Button variant="primary" className="w-full" disabled={busy || client.connection !== 'online'} onClick={() => void create()}>
+          <Button variant="primary" className="w-full" disabled={busy || !cashOk || client.connection !== 'online'} onClick={() => void create()}>
             {busy ? 'Creating…' : 'Create room'}
           </Button>
           <Button variant="ghost" className="w-full text-white/80 hover:text-white" onClick={onCancel}>
@@ -439,7 +505,8 @@ function WaitingRoom({ room, me, client }: { room: RoomView; me: string; client:
     ['Players, up to', String(room.maxPlayers)],
     ['Total money', formatRupees(s.totalCash)],
     [`Each player gets (${room.players.length} now)`, formatRupees(cashPerPlayer(s.totalCash, room.players.length))],
-    ['Turn timer', timerText(s.turnTimerSec)],
+    ['Game length', lengthText(s.gameMinutes)],
+    ['Turn time', TURN_TIME_TEXT],
     ...RULE_KEYS.map((k): [string, string] => [RULE_LABELS[k].title, s[k] ? 'On' : 'Off']),
   ];
 

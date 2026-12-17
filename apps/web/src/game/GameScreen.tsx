@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   DECK_NAMES,
+  PLAY_SECONDS,
+  ROLL_SECONDS,
   SPACES,
   GROUPS,
   OWNABLE_INDEXES,
@@ -114,6 +116,7 @@ export function GameScreen({ room, game, me, client }: Props) {
   const current = game.players.find((p) => p.id === game.current);
   const myTurn = game.current === me && game.phase !== 'over';
   const seconds = useCountdown(room.turnDeadline);
+  const gameLeft = useCountdown(room.gameEndsAt);
   const s = room.settings;
   // The space card shows what was clicked, else where the current player stands.
   const shown = selected ?? current?.position ?? 0;
@@ -128,8 +131,16 @@ export function GameScreen({ room, game, me, client }: Props) {
             ROOM <span className="font-semibold tracking-[0.12em] text-ink">{room.code}</span>
           </span>
           <span className="hidden rounded-full border border-line px-3 py-1.5 text-ink-soft sm:inline">
-            {game.players.length} players · {rs(cashPerPlayer(s.totalCash, game.players.length))} each · {s.turnTimerSec ? `${s.turnTimerSec} sec turns` : 'no turn timer'}
+            {game.players.length} players · {rs(cashPerPlayer(s.totalCash, game.players.length))} each · {s.gameMinutes / 60} h game
           </span>
+          {gameLeft !== null && (
+            <span
+              className={`num rounded-full border px-3 py-1.5 font-semibold ${gameLeft <= 300 ? 'border-danger/40 text-danger' : 'border-line text-ink'}`}
+              title="When time is up, the richest player wins"
+            >
+              Game ends in {clock(gameLeft)}
+            </span>
+          )}
           {confirmLeave ? (
             <>
               <Button className="h-8 border-danger/40 text-danger" onClick={() => void client.leaveRoom()}>
@@ -301,7 +312,7 @@ export function GameScreen({ room, game, me, client }: Props) {
                 </p>
               )}
             </div>
-            <TimerBar seconds={seconds} total={s.turnTimerSec} />
+            <TimerBar seconds={seconds} stage={room.turnStage} />
             {myTurn && meP ? (
               <TurnActions game={game} me={meP} busy={busy} act={act} ownerName={plainName} />
             ) : game.phase === 'draw' && game.drawFrom && current ? (
@@ -386,8 +397,19 @@ export function GameScreen({ room, game, me, client }: Props) {
   );
 }
 
-function TimerBar({ seconds, total }: { seconds: number | null; total: number }) {
-  if (!total) return <p className="mt-2 text-[11px] text-white/60">No turn timer</p>;
+/** "1:05:09" or "54:12". */
+function clock(totalSeconds: number): string {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const sec = totalSeconds % 60;
+  const mm = String(m).padStart(h > 0 ? 2 : 1, '0');
+  return `${h > 0 ? `${h}:` : ''}${mm}:${String(sec).padStart(2, '0')}`;
+}
+
+/** 10 seconds to roll, then 40 seconds to play. */
+function TimerBar({ seconds, stage }: { seconds: number | null; stage: 'roll' | 'play' | null }) {
+  if (!stage) return null;
+  const total = stage === 'roll' ? ROLL_SECONDS : PLAY_SECONDS;
   const left = seconds ?? total;
   const pct = Math.max(0, Math.min(100, (left / total) * 100));
   return (
@@ -395,8 +417,8 @@ function TimerBar({ seconds, total }: { seconds: number | null; total: number })
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
         <div className="h-full rounded-full bg-[#FFC60A] transition-[width] duration-300" style={{ width: `${pct}%` }} />
       </div>
-      <p className="num text-[11px] text-white/60" title={`${total} sec turn timer`}>
-        {left}s left
+      <p className={`num text-[11px] ${left <= 5 ? 'font-semibold text-[#FF9B9E]' : 'text-white/60'}`} title={`${ROLL_SECONDS} s to roll, then ${PLAY_SECONDS} s to play`}>
+        {stage === 'roll' ? `Roll in ${left}s` : `${left}s left`}
       </p>
     </div>
   );

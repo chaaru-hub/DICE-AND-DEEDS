@@ -20,7 +20,6 @@ const server = createGameServer({
   verifyToken: createTokenVerifier(client, logger, devAuth),
   clientOrigin: config.clientOrigin,
   logger,
-  gameTimeLimitMs: config.gameTimeLimitMs,
   roomOptions: { lookupUsername },
 });
 

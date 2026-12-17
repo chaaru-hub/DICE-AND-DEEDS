@@ -67,6 +67,8 @@ function room(g: GameView): RoomView {
     game: g,
     settings: { ...DEFAULT_SETTINGS, name: "Mira's table" },
     turnDeadline: null,
+    turnStage: null,
+    gameEndsAt: null,
   };
 }
 
@@ -94,10 +96,10 @@ function client(log: GameEvent[] = []): GameClient & { actions: GameAction[] } {
   };
 }
 
-function show(g: GameView, c = client()) {
+function show(g: GameView, c = client(), roomOver: Partial<RoomView> = {}) {
   render(
     <MemoryRouter>
-      <GameScreen room={room(g)} game={g} me={ME} client={c} />
+      <GameScreen room={{ ...room(g), ...roomOver }} game={g} me={ME} client={c} />
     </MemoryRouter>,
   );
   return c;
@@ -129,6 +131,18 @@ describe('game space', () => {
     show(game({ current: BOB, phase: 'rent', rentDue: { amount: 600, to: ME, space: 6 } }));
     expect(screen.getByText(/bob owes You/)).toHaveTextContent('bob owes You ₹600 rent for Agra.');
     expect(screen.queryByRole('button', { name: /Pay rent/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the game countdown and the turn clock: 10 s to roll, then 40 s to play', () => {
+    const now = Date.now();
+    show(game(), client(), { gameEndsAt: now + (54 * 60 + 12) * 1000, turnDeadline: now + 7_000, turnStage: 'roll' });
+    expect(screen.getByText(/Game ends in 54:1[12]/)).toBeInTheDocument();
+    expect(screen.getByText(/Roll in [67]s/)).toBeInTheDocument();
+  });
+
+  it('after rolling the clock counts the 40 seconds to play', () => {
+    show(game({ phase: 'end', dice: [2, 3] }), client(), { turnDeadline: Date.now() + 32_000, turnStage: 'play' });
+    expect(screen.getByText(/^3[12]s left$/)).toBeInTheDocument();
   });
 
   it("someone else's turn: no actions, and it says who", () => {
@@ -298,7 +312,7 @@ describe('game space', () => {
     expect(within(players).getByText('To roll')).toBeInTheDocument();
     expect(within(players).getAllByText('₹15,000')).toHaveLength(2);
     expect(screen.getByText('ABCDEF')).toBeInTheDocument();
-    expect(screen.getByText(/2 players · ₹30,000 each · 60 sec turns/)).toBeInTheDocument();
+    expect(screen.getByText(/2 players · ₹15,000 each · 1 h game/)).toBeInTheDocument();
     // The card itself floats over the 3D board; it is also announced.
     expect(screen.getByRole('status')).toHaveTextContent(/^bob drew City Fund: /);
   });
