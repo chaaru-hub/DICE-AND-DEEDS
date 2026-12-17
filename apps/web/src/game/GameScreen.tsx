@@ -61,6 +61,12 @@ function useCountdown(deadline: number | null): number | null {
 export function GameScreen({ room, game, me, client }: Props) {
   const [selected, setSelected] = useState<number | null>(null);
   const [deed, setDeed] = useState<number | null>(null);
+  // A property clicked on the board: its title deed hovers over the board, on this screen only.
+  const [floatDeed, setFloatDeed] = useState<number | null>(null);
+  const clickSpace = (i: number) => {
+    setSelected(i);
+    setFloatDeed(isOwnable(spaceAt(i)) ? i : null);
+  };
   const [view, setView] = useState<CameraView>('angled');
   const [turn, setTurn] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -203,12 +209,25 @@ export function GameScreen({ room, game, me, client }: Props) {
               latest={client.latest}
               view={view}
               turn={turn}
-              onSpaceClick={setSelected}
+              onSpaceClick={clickSpace}
               drawFrom={game.phase === 'draw' ? game.drawFrom : null}
               canDraw={myTurn && game.phase === 'draw' && !busy}
               onDeckClick={() => void act({ type: 'draw_card' })}
               onUnavailable={() => setNo3d(true)}
             />
+            {floatDeed !== null && (
+              <DeedCard
+                key={floatDeed}
+                variant="float"
+                index={floatDeed}
+                property={game.properties[floatDeed]}
+                ownerName={(() => {
+                  const owner = game.properties[floatDeed]?.owner;
+                  return owner ? name(owner) : null;
+                })()}
+                onClose={() => setFloatDeed(null)}
+              />
+            )}
             {myTurn && game.phase === 'draw' && game.drawFrom && (
               <div className="absolute inset-x-0 bottom-6 mx-auto w-fit max-w-[calc(100%-24px)] rounded-2xl bg-surface/95 px-6 py-4 text-center shadow-lg">
                 <p className="font-display text-lg font-bold">Draw a {DECK_NAMES[game.drawFrom]} card</p>

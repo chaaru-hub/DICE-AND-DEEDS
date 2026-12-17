@@ -1,3 +1,4 @@
+import { useEffect, type ReactNode } from 'react';
 import { GROUPS, METRO_RENT, formatRupees, spaceAt, type PropertyState } from '@dnd/shared';
 
 interface Props {
@@ -5,6 +6,8 @@ interface Props {
   property: PropertyState | undefined;
   ownerName: string | null;
   onClose: () => void;
+  /** "float": hovers over the board without covering the page (only on this viewer's screen). */
+  variant?: 'dialog' | 'float';
 }
 
 function Row({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
@@ -17,7 +20,16 @@ function Row({ label, value, strong = false }: { label: string; value: string; s
 }
 
 /** A title deed, styled after the Dice and Deeds deed cards. */
-export function DeedCard({ index, property, ownerName, onClose }: Props) {
+export function DeedCard({ index, property, ownerName, onClose, variant = 'dialog' }: Props) {
+  const floating = variant === 'float';
+  // Escape closes it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const space = spaceAt(index);
   const rs = formatRupees;
   let headBg = '#DDE1E8';
@@ -36,14 +48,29 @@ export function DeedCard({ index, property, ownerName, onClose }: Props) {
       : 'For sale'
     : null;
 
-  return (
-    <div role="dialog" aria-modal="true" aria-labelledby="deed-title" className="fixed inset-0 z-30 flex items-center justify-center bg-ink/40 p-4" onClick={onClose}>
-      <div className="w-72 overflow-hidden rounded-2xl bg-surface shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <div className="px-5 pt-4 pb-3" style={{ background: headBg, color: headInk }}>
+  const frame = (card: ReactNode) =>
+    floating ? (
+      <div role="dialog" aria-labelledby="deed-title" className="deed-float pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
+        <div className="deed-hover pointer-events-auto">{card}</div>
+      </div>
+    ) : (
+      <div role="dialog" aria-modal="true" aria-labelledby="deed-title" className="fixed inset-0 z-30 flex items-center justify-center bg-ink/40 p-4" onClick={onClose}>
+        <div onClick={(e) => e.stopPropagation()}>{card}</div>
+      </div>
+    );
+
+  return frame(
+      <div className={`overflow-hidden rounded-2xl bg-surface ${floating ? 'w-64 shadow-[0_24px_48px_-12px_rgba(20,22,26,0.45)] ring-1 ring-ink/10' : 'w-72 shadow-xl'}`}>
+        <div className="relative px-5 pt-4 pb-3" style={{ background: headBg, color: headInk }}>
           {label && <p className="text-[11px] font-semibold opacity-80">{label}</p>}
           <h2 id="deed-title" className="text-2xl font-semibold">{space.name}</h2>
+          {floating && (
+            <button type="button" onClick={onClose} aria-label="Close title deed" className="absolute top-2 right-2 grid size-7 place-items-center rounded-full text-lg leading-none opacity-80 hover:opacity-100" style={{ color: headInk }}>
+              ×
+            </button>
+          )}
         </div>
-        <div className="px-5 py-3">
+        <div className={floating ? 'px-4 py-2 [&>div]:py-1 [&>div]:text-xs [&>p]:text-[11px]' : 'px-5 py-3'}>
           {space.kind === 'city' && (
             <>
               <Row label="Price" value={rs(space.price)} strong />
@@ -82,11 +109,12 @@ export function DeedCard({ index, property, ownerName, onClose }: Props) {
           {space.kind === 'rest' && <p className="py-2 text-sm">Nothing to pay, nothing to collect.</p>}
           {space.kind === 'detour' && <p className="py-2 text-sm">Go directly to PAUSE. Do not pass START.</p>}
           {status && <p className="mt-3 rounded-md bg-paper px-3 py-2 text-sm font-medium">{status}</p>}
-          <button type="button" onClick={onClose} className="mt-3 h-9 w-full rounded-md border border-line text-sm font-medium hover:bg-paper">
-            Close
-          </button>
+          {!floating && (
+            <button type="button" onClick={onClose} className="mt-3 h-9 w-full rounded-md border border-line text-sm font-medium hover:bg-paper">
+              Close
+            </button>
+          )}
         </div>
-      </div>
-    </div>
+      </div>,
   );
 }

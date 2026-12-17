@@ -46,3 +46,35 @@
   font-family: var(--font-display);
   letter-spacing: -0.01em;
 }
+
+/* A title deed rising off the board, then hovering above it. */
+@keyframes deed-rise {
+  from {
+    opacity: 0;
+    transform: translateY(28px) perspective(800px) rotateX(24deg) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) perspective(800px) rotateX(0deg) scale(1);
+  }
+}
+@keyframes deed-hover {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-6px);
+  }
+}
+.deed-float {
+  animation: deed-rise 420ms cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+.deed-float > .deed-hover {
+  animation: deed-hover 2.6s ease-in-out 420ms infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  .deed-float,
+  .deed-float > .deed-hover {
+    animation: none;
+  }
+}

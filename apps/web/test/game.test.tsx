@@ -7,8 +7,19 @@ import { describe as describeEvent } from '../src/game/describe';
 import type { GameClient, LoggedEvent } from '../src/game/useGame';
 
 vi.mock('../src/lib/supabase', () => ({ configError: null, supabase: {}, gameServerUrl: '' }));
-// No WebGL in the test browser: the board is replaced by a stub.
-vi.mock('../src/game/Board3D', () => ({ Board3D: () => <div data-testid="board" /> }));
+// No WebGL in the test browser: the board is replaced by a stub with buttons for spaces.
+vi.mock('../src/game/Board3D', () => ({
+  Board3D: ({ onSpaceClick }: { onSpaceClick: (i: number) => void }) => (
+    <div data-testid="board">
+      <button type="button" onClick={() => onSpaceClick(6)}>
+        Board space Agra
+      </button>
+      <button type="button" onClick={() => onSpaceClick(2)}>
+        Board space Lucky Draw
+      </button>
+    </div>
+  ),
+}));
 const { GameScreen } = await import('../src/game/GameScreen');
 
 const ME = 'me';
@@ -208,6 +219,25 @@ describe('game space', () => {
     expect(within(screen.getByRole('dialog')).getByText('₹16,250')).toBeInTheDocument();
   });
 
+  it('clicking a city on the board floats its title deed over the board', async () => {
+    const g = game();
+    g.properties[6] = { owner: BOB, houses: 2, mortgaged: false };
+    show(g);
+    await userEvent.click(screen.getByRole('button', { name: 'Board space Agra' }));
+    const deed = screen.getByRole('dialog', { name: 'Agra' });
+    expect(deed).not.toHaveAttribute('aria-modal'); // hovers over the board; the page stays usable
+    expect(within(deed).getByText('Owned by bob, 2 houses')).toBeInTheDocument();
+    expect(within(deed).getByText('₹1,350')).toBeInTheDocument(); // rent with 3 houses
+    await userEvent.click(within(deed).getByRole('button', { name: 'Close title deed' }));
+    expect(screen.queryByRole('dialog', { name: 'Agra' })).not.toBeInTheDocument();
+    // Escape closes it too; a space that is not a property shows no deed.
+    await userEvent.click(screen.getByRole('button', { name: 'Board space Agra' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Agra' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Board space Lucky Draw' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('shows players with cash and status, room details, and a drawn card', () => {
     show(game(), client([{ type: 'card', playerId: BOB, cardId: 'fund-3' }]));
     const players = screen.getByRole('region', { name: 'PLAYERS' });
@@ -232,7 +262,7 @@ describe('game space', () => {
   it("someone else drawing: says who, with no draw buttons", () => {
     show(game({ current: BOB, phase: 'draw', drawFrom: 'fund' }));
     expect(screen.getByText('bob is drawing a City Fund card.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Draw/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Draw/ })).not.toBeInTheDocument();
   });
 });
 
