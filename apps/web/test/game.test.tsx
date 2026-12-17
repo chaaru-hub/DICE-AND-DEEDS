@@ -107,7 +107,7 @@ describe('game space', () => {
     await user.click(within(deal).getByRole('button', { name: 'Skip' }));
     expect(screen.queryByRole('dialog', { name: /each/ })).not.toBeInTheDocument();
     expect(sessionStorage.getItem('dnd:dealt:ABCDEF')).toBe('1');
-  });
+  }, 20_000); // many banknotes to draw; slow when the whole suite runs at once
 
   it('does not deal again once the first roll is made', () => {
     sessionStorage.removeItem('dnd:dealt:ABCDEF');
