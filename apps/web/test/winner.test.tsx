@@ -10,7 +10,7 @@ function finalBoard(): GameView {
   for (const i of OWNABLE_INDEXES) properties[i] = { owner: null, houses: 0, mortgaged: false };
   properties[1] = { owner: 'mira', houses: 2, mortgaged: false }; // Surat ₹600 + 2 houses
   properties[3] = { owner: 'mira', houses: 5, mortgaged: false }; // Vadodara ₹600 + hotel
-  properties[5] = { owner: 'mira', houses: 0, mortgaged: true }; // Metro West ₹2,000, mortgaged (₹1,000)
+  properties[5] = { owner: 'mira', houses: 0, mortgaged: true }; // Metro South ₹2,000, mortgaged (₹1,000)
   properties[6] = { owner: 'arjun', houses: 0, mortgaged: false }; // Agra ₹1,000
   return {
     players: [
@@ -64,7 +64,7 @@ describe('winner screen', () => {
     expect(b.properties.map((p) => [p.name, p.value, p.mortgaged])).toEqual([
       ['Surat', 600, false],
       ['Vadodara', 600, false],
-      ['Metro West', 1_000, true],
+      ['Metro South', 1_000, true],
     ]);
     expect([b.houses, b.hotels]).toEqual([2, 1]);
   });
@@ -81,7 +81,7 @@ describe('winner screen', () => {
     const standings = within(screen.getByRole('region', { name: 'FINAL STANDINGS' })).getAllByRole('listitem');
     expect(standings.map((li) => li.textContent)).toEqual(['1MMira₹22,350', '2AArjun (you)₹21,350', '3KKabirBankrupt']);
 
-    expect(screen.getByText('3 of 24')).toBeInTheDocument(); // Surat, Vadodara and Agra; Metro West is not a city
+    expect(screen.getByText('3 of 24')).toBeInTheDocument(); // Surat, Vadodara and Agra; Metro South is not a city
     expect(screen.getByText('₹14,300')).toBeInTheDocument();
     expect(screen.getByText('Rent collected by Mira')).toBeInTheDocument();
   });

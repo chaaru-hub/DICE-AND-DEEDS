@@ -112,7 +112,7 @@ export const SPACES: readonly Space[] = [
   luck(2),
   city(3, 'Vadodara', 1, 600, R_VIOLET, 300),
   city(4, 'Ahmedabad', 1, 800, R_VIOLET_TOP, 400),
-  metro(5, 'Metro West'),
+  metro(5, 'Metro South'), // bottom edge
   city(6, 'Agra', 2, 1000, R_BLUE, 500),
   fund(7),
   city(8, 'Jaipur', 2, 1000, R_BLUE, 500),
@@ -122,7 +122,7 @@ export const SPACES: readonly Space[] = [
   utility(12, 'Power'),
   city(13, 'Indore', 3, 1400, R_TEAL, 700),
   city(14, 'Nagpur', 3, 1600, R_TEAL, 800),
-  metro(15, 'Metro East'),
+  metro(15, 'Metro West'), // left edge
   city(16, 'Lucknow', 4, 1800, R_YELLOW, 900),
   luck(17),
   city(18, 'Kanpur', 4, 1800, R_YELLOW, 900),
@@ -132,7 +132,7 @@ export const SPACES: readonly Space[] = [
   fund(22),
   city(23, 'Mysuru', 5, 2200, R_ORANGE, 1100),
   city(24, 'Coimbatore', 5, 2400, R_ORANGE_TOP, 1200),
-  metro(25, 'Metro North'),
+  metro(25, 'Metro North'), // top edge
   city(26, 'Visakhapatnam', 6, 2600, R_RED, 1300),
   city(27, 'Vijayawada', 6, 2600, R_RED, 1300),
   utility(28, 'Water'),
@@ -142,7 +142,7 @@ export const SPACES: readonly Space[] = [
   city(32, 'Chennai', 7, 3000, R_PINK, 1500),
   fund(33),
   city(34, 'Bengaluru', 7, 3200, R_PINK_TOP, 1600),
-  metro(35, 'Metro South'),
+  metro(35, 'Metro East'), // right edge
   luck(36),
   city(37, 'Delhi', 8, 3500, R_DELHI, 1750),
   city(38, 'Kolkata', 8, 3500, R_DELHI, 1750),
