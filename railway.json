@@ -1,8 +1,5 @@
 {
   "$schema": "https://railway.com/railway.schema.json",
-  "build": {
-    "buildCommand": "npm ci"
-  },
   "deploy": {
     "startCommand": "npm run start -w @dnd/server",
     "healthcheckPath": "/health",
