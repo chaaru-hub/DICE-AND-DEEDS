@@ -71,6 +71,8 @@ async function playFullGame(): Promise<void> {
   for (let guard = 0; guard < 10 && rooms.getRoom(code)?.game?.current === MIRA; guard++) {
     const phase = rooms.getRoom(code)?.game?.phase;
     if (phase === 'buy') rooms.gameAction(MIRA, { type: 'buy' });
+    else if (phase === 'draw') rooms.gameAction(MIRA, { type: 'draw_card' }); // landed on Lucky Draw / City Fund
+    else if (phase === 'rent') rooms.gameAction(MIRA, { type: 'pay_rent' });
     else if (phase === 'roll') rooms.gameAction(MIRA, { type: 'roll' });
     else if (phase === 'end') rooms.gameAction(MIRA, { type: 'end_turn' });
     else break;
