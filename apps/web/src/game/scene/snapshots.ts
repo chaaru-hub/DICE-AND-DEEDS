@@ -46,6 +46,7 @@ export function sampleGame(): GameView {
     doubles: 0,
     dice: null,
     debt: null,
+    rentDue: null,
     pendingMove: null,
     housesLeft: 20,
     hotelsLeft: 9,

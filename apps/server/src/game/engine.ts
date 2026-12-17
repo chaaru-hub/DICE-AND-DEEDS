@@ -109,6 +109,7 @@ export function newGame(players: readonly NewPlayer[], rng: Rng, options: GameOp
     doubles: 0,
     dice: null,
     debt: null,
+    rentDue: null,
     pendingMove: null,
     housesLeft: HOUSE_LIMIT,
     hotelsLeft: HOTEL_LIMIT,
@@ -298,7 +299,11 @@ function land(ctx: Ctx, playerId: string, rentMultiplier = 1): void {
       }
       if (st.owner === playerId || st.mortgaged) return;
       const rent = rentFor(ctx.s, space.index, diceTotal(ctx.s)) * rentMultiplier;
-      charge(ctx, playerId, rent, st.owner, `Rent for ${space.name}`);
+      if (rent <= 0) return;
+      // The player pays it themselves (Pay rent), so everyone sees it handed over.
+      ctx.s.rentDue = { amount: rent, to: st.owner, space: space.index };
+      ctx.s.phase = 'rent';
+      ctx.ev.push({ type: 'rent_due', playerId, to: st.owner, amount: rent, space: space.index });
     }
   }
 }
@@ -381,7 +386,7 @@ function applyCard(ctx: Ctx, playerId: string, card: Card): void {
 /** After a roll (and anything it led to) is resolved: roll again on doubles, or finish the turn. */
 function settleTurn(ctx: Ctx): void {
   const s = ctx.s;
-  if (s.phase === 'buy' || s.phase === 'debt' || s.phase === 'over') return;
+  if (s.phase === 'buy' || s.phase === 'rent' || s.phase === 'debt' || s.phase === 'over') return;
   const p = player(s, s.current);
   const doubles = s.dice !== null && s.dice[0] === s.dice[1];
   s.phase = doubles && s.doubles > 0 && !p.inPause ? 'roll' : 'end';
@@ -410,6 +415,7 @@ function nextTurn(ctx: Ctx): void {
   s.phase = 'roll';
   s.doubles = 0;
   s.debt = null;
+  s.rentDue = null;
   s.pendingMove = null;
   s.turn += 1;
   ctx.ev.push({ type: 'turn', playerId: s.current });
@@ -563,6 +569,20 @@ function doBuy(ctx: Ctx, playerId: string): void {
   settleTurn(ctx);
 }
 
+function doPayRent(ctx: Ctx, playerId: string): void {
+  const s = ctx.s;
+  const due = s.rentDue;
+  if (s.phase !== 'rent' || !due) return refuse('There is no rent to pay right now.');
+  s.rentDue = null;
+  s.phase = 'end';
+  const owner = findPlayer(s, due.to);
+  // An owner who has left the game is not paid.
+  if (owner && !owner.bankrupt) {
+    if (!charge(ctx, playerId, due.amount, due.to, `Rent for ${spaceAt(due.space).name}`)) return;
+  }
+  settleTurn(ctx);
+}
+
 function doDecline(ctx: Ctx, playerId: string): void {
   const s = ctx.s;
   if (s.phase !== 'buy') refuse('There is nothing to decline right now.');
@@ -704,6 +724,8 @@ export function applyAction(state: GameState, playerId: string, action: GameActi
         return doBuy(ctx, playerId);
       case 'decline':
         return doDecline(ctx, playerId);
+      case 'pay_rent':
+        return doPayRent(ctx, playerId);
       case 'end_turn':
         if (ctx.s.phase !== 'end') refuse('Finish your move first.');
         return nextTurn(ctx);
@@ -755,6 +777,8 @@ export function autoAct(state: GameState, rng: Rng): EngineResult {
       return applyAction(state, id, { type: 'roll' }, rng);
     case 'buy':
       return applyAction(state, id, { type: 'decline' }, rng);
+    case 'rent':
+      return applyAction(state, id, { type: 'pay_rent' }, rng);
     case 'end':
       return applyAction(state, id, { type: 'end_turn' }, rng);
     case 'debt':

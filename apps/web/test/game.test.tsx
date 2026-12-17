@@ -28,6 +28,7 @@ function game(over: Partial<GameView> = {}): GameView {
     doubles: 0,
     dice: null,
     debt: null,
+    rentDue: null,
     pendingMove: null,
     housesLeft: 32,
     hotelsLeft: 12,
@@ -124,6 +125,23 @@ describe('game space', () => {
     expect(rolls).toHaveLength(2);
     await userEvent.click(rolls[0] as HTMLElement);
     expect(c.actions).toEqual([{ type: 'roll' }]);
+  });
+
+  it('rent due: Pay rent on the board and in the turn panel', async () => {
+    const owned = game().properties;
+    owned[6] = { owner: BOB, houses: 0, mortgaged: false };
+    const c = show(game({ phase: 'rent', rentDue: { amount: 600, to: BOB, space: 6 }, properties: owned }));
+    expect(screen.getByText('Agra belongs to bob')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /End turn/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Pay rent · ₹600' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Pay rent' }));
+    expect(c.actions).toEqual([{ type: 'pay_rent' }, { type: 'pay_rent' }]);
+  });
+
+  it("rent due on someone else's turn: says who owes whom", () => {
+    show(game({ current: BOB, phase: 'rent', rentDue: { amount: 600, to: ME, space: 6 } }));
+    expect(screen.getByText(/bob owes You/)).toHaveTextContent('bob owes You ₹600 rent for Agra.');
+    expect(screen.queryByRole('button', { name: /Pay rent/ })).not.toBeInTheDocument();
   });
 
   it("someone else's turn: no actions, and it says who", () => {

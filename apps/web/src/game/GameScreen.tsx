@@ -20,6 +20,7 @@ import { Avatar, Brand, Button } from '../components/ui';
 import { Board3D } from './Board3D';
 import { DeedCard } from './DeedCard';
 import { MoneyDeal } from './MoneyDeal';
+import { RentThrow } from './RentThrow';
 import { describe } from './describe';
 import type { CameraView } from './scene/BoardScene';
 import type { GameClient } from './useGame';
@@ -40,7 +41,7 @@ function citiesOwned(game: GameView, id: string): number {
 function statusOf(game: GameView, p: GamePlayer, online: boolean): { text: string; tone: 'go' | 'warn' | 'mute' } {
   if (p.bankrupt) return { text: 'Out', tone: 'mute' };
   if (p.id === game.current) {
-    const text = { roll: p.inPause ? 'In PAUSE' : 'To roll', buy: 'Buying', debt: 'Owes money', end: 'Ending turn', over: 'Finished' }[game.phase];
+    const text = { roll: p.inPause ? 'In PAUSE' : 'To roll', buy: 'Buying', rent: 'Paying rent', debt: 'Owes money', end: 'Ending turn', over: 'Finished' }[game.phase];
     return { text, tone: game.phase === 'debt' ? 'warn' : 'go' };
   }
   if (!online) return { text: 'Offline', tone: 'mute' };
@@ -74,6 +75,28 @@ export function GameScreen({ room, game, me, client }: Props) {
   const [dealing, setDealing] = useState(
     () => game.turn === 1 && game.dice === null && game.players.every((p) => p.position === 0) && !sessionStorage.getItem(dealKey),
   );
+  // Rent payments, shown one after another as notes thrown across the board.
+  const [board, setBoard] = useState<HTMLDivElement | null>(null);
+  const [throws, setThrows] = useState<{ id: number; amount: number; from: string; to: string }[]>([]);
+  const seenRef = useRef<number | null>(null);
+  useEffect(() => {
+    const newest = client.latest.reduce((m, e) => Math.max(m, e.id), 0);
+    // Payments that happened before this screen opened are not replayed.
+    if (seenRef.current === null) {
+      seenRef.current = newest;
+      return;
+    }
+    const seen = seenRef.current;
+    const fresh = client.latest.filter((e) => e.id > seen);
+    seenRef.current = Math.max(seen, newest);
+    const rents = fresh.flatMap((e) =>
+      e.event.type === 'paid' && e.event.to && e.event.reason.startsWith('Rent for')
+        ? [{ id: e.id, amount: e.event.amount, from: e.event.from, to: e.event.to }]
+        : [],
+    );
+    if (rents.length > 0) setThrows((q) => [...q, ...rents]);
+  }, [client.latest]);
+  const nextThrow = useCallback(() => setThrows((q) => q.slice(1)), []);
   const finishDeal = useCallback(() => {
     sessionStorage.setItem(dealKey, '1');
     setDealing(false);
@@ -116,6 +139,9 @@ export function GameScreen({ room, game, me, client }: Props) {
 
   return (
     <div className="flex min-h-screen flex-col bg-paper">
+      {throws[0] && (
+        <RentThrow key={throws[0].id} id={throws[0].id} amount={throws[0].amount} from={throws[0].from} to={throws[0].to} board={board} onDone={nextThrow} />
+      )}
       {dealing && (
         <MoneyDeal
           players={game.players.map((p) => ({ id: p.id, name: plainName(p.id), seat: p.seat }))}
@@ -165,7 +191,7 @@ export function GameScreen({ room, game, me, client }: Props) {
                 const st = statusOf(game, p, rp?.connected ?? false);
                 const isCurrent = p.id === game.current;
                 return (
-                  <li key={p.id} className={`flex items-center gap-3 rounded-xl border bg-surface px-3 py-2.5 ${isCurrent ? 'border-violet ring-1 ring-violet' : 'border-line'} ${p.bankrupt ? 'opacity-50' : ''}`}>
+                  <li key={p.id} data-player-card={p.id} className={`flex items-center gap-3 rounded-xl border bg-surface px-3 py-2.5 ${isCurrent ? 'border-violet ring-1 ring-violet' : 'border-line'} ${p.bankrupt ? 'opacity-50' : ''}`}>
                     <Avatar name={plainName(p.id)} seat={p.seat} size={30} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold">
@@ -175,7 +201,9 @@ export function GameScreen({ room, game, me, client }: Props) {
                       <p className="text-xs text-ink-soft">{citiesOwned(game, p.id)} cities</p>
                     </div>
                     <div className="text-right">
-                      <p className="num text-sm font-semibold">{p.bankrupt ? '' : rs(p.cash)}</p>
+                      <p className="num text-sm font-semibold" data-cash-for={p.id} data-cash={p.cash}>
+                        {p.bankrupt ? '' : rs(p.cash)}
+                      </p>
                       <p className={`text-[11px] font-medium ${st.tone === 'go' ? 'text-cta' : st.tone === 'warn' ? 'text-danger' : 'text-ink-soft'}`}>{st.text}</p>
                     </div>
                   </li>
@@ -214,13 +242,26 @@ export function GameScreen({ room, game, me, client }: Props) {
               </button>
             </div>
           </div>
-          <div className="relative mt-3 flex-1 overflow-hidden rounded-2xl bg-gradient-to-b from-[#F3F5F9] to-[#DCE1EA]">
+          <div ref={setBoard} className="relative mt-3 flex-1 overflow-hidden rounded-2xl bg-gradient-to-b from-[#F3F5F9] to-[#DCE1EA]">
             <Board3D game={game} latest={client.latest} view={view} turn={turn} onSpaceClick={setSelected} />
             {myTurn && game.phase === 'roll' && meP && (
               <div className="absolute inset-x-0 bottom-6 mx-auto w-fit rounded-2xl bg-surface/95 px-6 py-4 text-center shadow-lg">
                 <p className="font-display text-lg font-bold">Your move, {plainName(me)}</p>
                 <Button variant="primary" className="mt-2" disabled={busy} onClick={() => void act({ type: 'roll' })}>
                   {game.doubles > 0 ? 'Roll again' : 'Roll the dice'}
+                </Button>
+              </div>
+            )}
+            {myTurn && game.phase === 'rent' && game.rentDue && (
+              <div className="absolute inset-x-0 bottom-6 mx-auto w-fit rounded-2xl bg-surface/95 px-6 py-4 text-center shadow-lg">
+                <p className="font-display text-lg font-bold">
+                  Rent due: <span className="num">{rs(game.rentDue.amount)}</span>
+                </p>
+                <p className="text-sm text-ink-soft">
+                  {spaceAt(game.rentDue.space).name} belongs to {plainName(game.rentDue.to)}
+                </p>
+                <Button variant="primary" className="mt-2" disabled={busy} onClick={() => void act({ type: 'pay_rent' })}>
+                  Pay rent
                 </Button>
               </div>
             )}
@@ -245,7 +286,12 @@ export function GameScreen({ room, game, me, client }: Props) {
               </p>
             )}
             {myTurn && meP ? (
-              <TurnActions game={game} me={meP} busy={busy} act={act} />
+              <TurnActions game={game} me={meP} busy={busy} act={act} ownerName={plainName} />
+            ) : game.phase === 'rent' && game.rentDue && current ? (
+              <p className="mt-4 text-sm text-white/60">
+                {plainName(current.id)} owes {name(game.rentDue.to)} <span className="num font-semibold text-white">{rs(game.rentDue.amount)}</span> rent for{' '}
+                {spaceAt(game.rentDue.space).name}.
+              </p>
             ) : (
               <p className="mt-4 text-sm text-white/60">Waiting for {current ? plainName(current.id) : 'the next player'}.</p>
             )}
@@ -303,7 +349,19 @@ function TimerBar({ seconds, total }: { seconds: number | null; total: number })
   );
 }
 
-function TurnActions({ game, me, busy, act }: { game: GameView; me: GamePlayer; busy: boolean; act: (a: GameAction) => Promise<void> }) {
+function TurnActions({
+  game,
+  me,
+  busy,
+  act,
+  ownerName,
+}: {
+  game: GameView;
+  me: GamePlayer;
+  busy: boolean;
+  act: (a: GameAction) => Promise<void>;
+  ownerName: (id: string) => string;
+}) {
   const here = spaceAt(me.position);
   const darkQuiet = 'border-white/20 bg-transparent text-white hover:border-white/50';
   const buyable = game.phase === 'buy' && isOwnable(here) ? here : null;
@@ -328,6 +386,18 @@ function TurnActions({ game, me, busy, act }: { game: GameView; me: GamePlayer; 
           {game.doubles > 0 ? 'Roll again' : 'Roll the dice'}
         </Button>
       )}
+      {game.phase === 'rent' && game.rentDue && (
+        <>
+          <p className="text-sm text-white/80">
+            {spaceAt(game.rentDue.space).name} belongs to {ownerName(game.rentDue.to)}. Rent due:{' '}
+            <span className="num font-semibold text-white">{rs(game.rentDue.amount)}</span>
+            {me.cash < game.rentDue.amount && ' (more than you have: you will need to raise the rest)'}.
+          </p>
+          <Button variant="primary" className="w-full" disabled={busy} onClick={() => void act({ type: 'pay_rent' })}>
+            Pay rent · {rs(game.rentDue.amount)}
+          </Button>
+        </>
+      )}
       {game.phase === 'debt' && game.debt && (
         <>
           <p className="text-sm text-white/80">
@@ -339,7 +409,7 @@ function TurnActions({ game, me, busy, act }: { game: GameView; me: GamePlayer; 
           </Button>
         </>
       )}
-      {game.phase !== 'roll' && game.phase !== 'debt' && (
+      {game.phase !== 'roll' && game.phase !== 'rent' && game.phase !== 'debt' && (
         <>
           <Button variant="primary" className="w-full" disabled={busy || !buyable || me.cash < (buyable?.price ?? Infinity)} onClick={() => void act({ type: 'buy' })}>
             {buyable ? `Buy ${buyable.name} · ${rs(buyable.price)}` : 'Buy city'}

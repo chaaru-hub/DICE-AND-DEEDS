@@ -157,13 +157,40 @@ describe('rent', () => {
     expect(rentFor(s, 6, 7)).toBe(60);
   });
 
-  it('pays rent to the owner when landing', () => {
+  it('landing on an owned city: the rent is due until the player pays it', () => {
     const s = give(game(), B, 6);
-    const { state, events } = act(s, A, { type: 'roll' }, dice([2, 4]));
+    const landed = act(s, A, { type: 'roll' }, dice([2, 4]));
+    expect(landed.state.phase).toBe('rent');
+    expect(landed.state.rentDue).toEqual({ amount: 30, to: B, space: 6 });
+    expect(landed.events).toContainEqual({ type: 'rent_due', playerId: A, to: B, amount: 30, space: 6 });
+    expect(cash(landed.state, A)).toBe(STARTING_CASH); // nothing taken yet
+    expect(refused(landed.state, A, { type: 'end_turn' })).toMatch(/Finish your move/);
+    expect(refused(landed.state, A, { type: 'roll' })).toMatch(/cannot roll/);
+    expect(refused(landed.state, B, { type: 'pay_rent' })).toMatch(/not your turn/);
+
+    const { state, events } = act(landed.state, A, { type: 'pay_rent' });
     expect(cash(state, A)).toBe(STARTING_CASH - 30);
     expect(cash(state, B)).toBe(STARTING_CASH + 30);
     expect(events).toContainEqual({ type: 'paid', from: A, to: B, amount: 30, reason: 'Rent for Agra' });
     expect(state.phase).toBe('end');
+    expect(state.rentDue).toBeNull();
+    expect(refused(state, A, { type: 'pay_rent' })).toMatch(/no rent to pay/);
+  });
+
+  it('paying rent after doubles gives the next roll', () => {
+    const s = give(game(), B, 6);
+    let { state } = act(s, A, { type: 'roll' }, dice([3, 3]));
+    expect(state.phase).toBe('rent');
+    ({ state } = act(state, A, { type: 'pay_rent' }));
+    expect(state.phase).toBe('roll');
+  });
+
+  it('the turn timer pays the rent for an absent player', () => {
+    const { state } = act(give(game(), B, 6), A, { type: 'roll' }, dice([2, 4]));
+    const r = autoAct(state, noRng);
+    if (!r.ok) throw new Error(r.error);
+    expect(cash(r.state, B)).toBe(STARTING_CASH + 30);
+    expect(r.state.phase).toBe('end');
   });
 
   it('no rent on a mortgaged property', () => {
@@ -403,7 +430,9 @@ describe('cards', () => {
 
   it('nearest Metro: pay the owner double', () => {
     const s = give(onCard('luck', 'luck-9'), B, 5);
-    const { state } = act(s, A, { type: 'roll' }, dice([1, 1]));
+    let { state } = act(s, A, { type: 'roll' }, dice([1, 1]));
+    expect(state.rentDue).toMatchObject({ amount: 500, to: B });
+    ({ state } = act(state, A, { type: 'pay_rent' }));
     expect(pos(state, A)).toBe(5);
     expect(cash(state, A)).toBe(STARTING_CASH - 500);
   });
@@ -448,6 +477,7 @@ describe('debt and bankruptcy', () => {
   it('waits in debt, then pays automatically once cash is raised', () => {
     const s = at(owesHotelRent(), A, 39); // Mumbai -> roll 2 -> Surat (1) via START
     let { state, events } = act(s, A, { type: 'roll' }, dice([1, 1]));
+    ({ state, events } = act(state, A, { type: 'pay_rent' }));
     expect(pos(state, A)).toBe(1);
     // 1000 + 2000 salary = 3000 < 2500? no: rent is 2500, cash is 3000 -> paid
     expect(events).toContainEqual({ type: 'paid', from: A, to: B, amount: 2500, reason: 'Rent for Surat' });
@@ -455,6 +485,7 @@ describe('debt and bankruptcy', () => {
 
     const poor = withCash(at(owesHotelRent(), A, 39), A, 0); // salary 2000 < 2500
     ({ state, events } = act(poor, A, { type: 'roll' }, dice([1, 1])));
+    ({ state, events } = act(state, A, { type: 'pay_rent' }));
     expect(state.phase).toBe('debt');
     expect(state.debt).toMatchObject({ amount: 2500, to: B });
     expect(refused(state, A, { type: 'end_turn' })).toMatch(/Finish your move/);
@@ -468,6 +499,7 @@ describe('debt and bankruptcy', () => {
   it('bankrupt to a player: they get the cash and the property', () => {
     const poor = withCash(at(owesHotelRent(), A, 38), A, 0); // 38 -> roll 1+2=3 -> 1 Surat
     let { state } = act(poor, A, { type: 'roll' }, dice([1, 2]));
+    ({ state } = act(state, A, { type: 'pay_rent' }));
     expect(state.phase).toBe('debt');
     ({ state } = act(state, A, { type: 'bankrupt' }));
     expect(state.players[0]?.bankrupt).toBe(true);
@@ -498,6 +530,7 @@ describe('debt and bankruptcy', () => {
     const st = poor.properties[1];
     if (st) st.houses = 5;
     let { state } = act(poor, A, { type: 'roll' }, dice([1, 2]));
+    ({ state } = act(state, A, { type: 'pay_rent' }));
     const result = act(state, A, { type: 'bankrupt' });
     state = result.state;
     expect(state.phase).toBe('over');
@@ -555,7 +588,9 @@ describe('leaving, time limit, and playing for absent players', () => {
     if (st) st.houses = 5;
     if (withMumbai) s = give(s, A, 39);
     // 38 -> 1 passes START (+₹2,000) and owes ₹2,500 hotel rent on Surat.
-    const r = applyAction(s, A, { type: 'roll' }, dice([1, 2]));
+    const rolled = applyAction(s, A, { type: 'roll' }, dice([1, 2]));
+    if (!rolled.ok) throw new Error(rolled.error);
+    const r = applyAction(rolled.state, A, { type: 'pay_rent' }, noRng);
     if (!r.ok) throw new Error(r.error);
     expect(r.state.phase).toBe('debt');
     return r.state;

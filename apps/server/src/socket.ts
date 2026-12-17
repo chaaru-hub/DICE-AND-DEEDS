@@ -53,7 +53,7 @@ function toJoinPayload(value: unknown): JoinRoomPayload {
   return payload;
 }
 
-const SIMPLE_ACTIONS = ['roll', 'buy', 'decline', 'end_turn', 'pay_fine', 'use_pass', 'bankrupt'] as const;
+const SIMPLE_ACTIONS = ['roll', 'buy', 'decline', 'pay_rent', 'end_turn', 'pay_fine', 'use_pass', 'bankrupt'] as const;
 const SPACE_ACTIONS = ['build', 'sell_building', 'mortgage', 'unmortgage'] as const;
 
 /** Turns whatever the browser sent into a known game action, or null. */
