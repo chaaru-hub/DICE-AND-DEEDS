@@ -34,6 +34,11 @@ function FlyingNote({ flight, onLand }: { flight: Flight; onLand: (f: Flight) =>
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    if (typeof el.animate !== 'function') {
+      // No animation support: the note simply arrives.
+      onLand(flight);
+      return;
+    }
     const { from, to } = flight;
     const dx = to.left - from.left;
     const dy = to.top - from.top;
