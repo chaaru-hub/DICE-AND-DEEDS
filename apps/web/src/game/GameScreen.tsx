@@ -5,6 +5,7 @@ import {
   OWNABLE_INDEXES,
   PAUSE_FINE,
   cardById,
+  cashPerPlayer,
   formatRupees,
   isOwnable,
   rentFor,
@@ -113,7 +114,7 @@ export function GameScreen({ room, game, me, client }: Props) {
             ROOM <span className="font-semibold tracking-[0.12em] text-ink">{room.code}</span>
           </span>
           <span className="hidden rounded-full border border-line px-3 py-1.5 text-ink-soft sm:inline">
-            {game.players.length} players · {rs(s.startingCash)} start · {s.turnTimerSec ? `${s.turnTimerSec} sec turns` : 'no turn timer'}
+            {game.players.length} players · {rs(cashPerPlayer(s.totalCash, game.players.length))} each · {s.turnTimerSec ? `${s.turnTimerSec} sec turns` : 'no turn timer'}
           </span>
           {confirmLeave ? (
             <>

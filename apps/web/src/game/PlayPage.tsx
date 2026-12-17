@@ -5,8 +5,9 @@ import {
   MIN_PLAYERS,
   PAWNS,
   RULE_LABELS,
-  STARTING_CASH_OPTIONS,
+  TOTAL_CASH_OPTIONS,
   TURN_TIMER_OPTIONS,
+  cashPerPlayer,
   formatRupees,
   type Ack,
   type GameOverView,
@@ -29,7 +30,7 @@ const RULE_KEYS = Object.keys(RULE_LABELS) as (keyof GameRules)[];
 const timerText = (sec: number) => (sec === 0 ? 'Off' : `${sec} sec`);
 const rulesOn = (s: RoomSettings) => RULE_KEYS.filter((k) => s[k]).length;
 export const roomSummary = (players: number, s: RoomSettings) =>
-  `${players} players · ${formatRupees(s.startingCash)} each · ${s.turnTimerSec ? `${s.turnTimerSec} sec turns` : 'no turn timer'} · ${rulesOn(s)} rules on`;
+  `${players} players · ${formatRupees(s.totalCash)} shared · ${s.turnTimerSec ? `${s.turnTimerSec} sec turns` : 'no turn timer'} · ${rulesOn(s)} rules on`;
 
 function TopBar({ right }: { right?: ReactNode }) {
   return (
@@ -162,7 +163,7 @@ function Lobby({ client, pawn, setPawn, onStart }: { client: GameClient; pawn: P
           <h1 className="font-display mt-4 text-5xl leading-[1.05] font-bold sm:text-6xl">
             Play Dice <span className="block">and Deeds</span>
           </h1>
-          <p className="mt-4 max-w-md text-ink-soft">Start a room and share its code, or join a friend's room. Everyone starts with {formatRupees(DEFAULT_SETTINGS.startingCash)}.</p>
+          <p className="mt-4 max-w-md text-ink-soft">Start a room and share its code, or join a friend's room. The room's money is shared equally between the players when the game starts.</p>
         </div>
         <BoardPicture className="hidden md:block" />
       </section>
@@ -351,8 +352,12 @@ function RoomSetup({ client, pawn, initialPlayers, onCancel }: { client: GameCli
 
           <Card dot="#FFC60A" title="Money and time">
             <div>
-              <Label>Starting cash</Label>
-              <Segmented label="Starting cash" options={STARTING_CASH_OPTIONS} value={settings.startingCash as (typeof STARTING_CASH_OPTIONS)[number]} onChange={(v) => set({ startingCash: v })} render={formatRupees} />
+              <Label>Total money</Label>
+              <Segmented label="Total money" options={TOTAL_CASH_OPTIONS} value={settings.totalCash as (typeof TOTAL_CASH_OPTIONS)[number]} onChange={(v) => set({ totalCash: v })} render={formatRupees} />
+              <p className="mt-2 text-xs text-ink-soft">
+                Shared equally between the players when the game starts: {formatRupees(cashPerPlayer(settings.totalCash, MIN_PLAYERS))} each with {MIN_PLAYERS} players
+                {maxPlayers > MIN_PLAYERS && <>, {formatRupees(cashPerPlayer(settings.totalCash, maxPlayers))} each with {maxPlayers}</>}.
+              </p>
             </div>
             <div>
               <Label>Turn timer</Label>
@@ -414,7 +419,8 @@ function WaitingRoom({ room, me, client }: { room: RoomView; me: string; client:
   };
   const rows: [string, string][] = [
     ['Players, up to', String(room.maxPlayers)],
-    ['Starting cash', formatRupees(s.startingCash)],
+    ['Total money', formatRupees(s.totalCash)],
+    [`Each player gets (${room.players.length} now)`, formatRupees(cashPerPlayer(s.totalCash, room.players.length))],
     ['Turn timer', timerText(s.turnTimerSec)],
     ...RULE_KEYS.map((k): [string, string] => [RULE_LABELS[k].title, s[k] ? 'On' : 'Off']),
   ];

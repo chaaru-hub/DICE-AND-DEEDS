@@ -3,6 +3,7 @@ import {
   MAX_PLAYERS,
   MIN_PLAYERS,
   cleanSettings,
+  cashPerPlayer,
   rulesOf,
   toView,
   type RoomSettings,
@@ -306,7 +307,7 @@ export class RoomManager {
     room.game = newGame(
       [...room.players.values()].map((p) => ({ id: p.playerId, seat: p.seat, pawn: p.pawn })),
       this.rng,
-      { startingCash: room.settings.startingCash, ...rulesOf(room.settings) },
+      { startingCash: cashPerPlayer(room.settings.totalCash, room.players.size), ...rulesOf(room.settings) },
     );
     this.write(room, 'startGame', () => this.options.db.startGame(room.id, at));
 

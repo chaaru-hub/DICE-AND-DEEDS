@@ -44,7 +44,7 @@ function setup(overrides: Partial<RoomManagerOptions> = {}) {
   return { db, logger, queue, rooms, gameOvers, closed, tick, events };
 }
 
-/** alice hosts AAAAAA, bob and carol join, and alice starts the game. */
+/** alice hosts AAAAAA, bob and carol join, and alice starts the game. The default ₹60,000 is shared: ₹20,000 each. */
 async function startedGame(overrides: Partial<RoomManagerOptions> = {}) {
   const ctx = setup(overrides);
   await ctx.rooms.createRoom('alice', 's-alice', { pawn: 'hat' });
@@ -211,9 +211,9 @@ describe('RoomManager game', () => {
     const { rooms, events } = await startedGame();
     const game = rooms.getRoom('AAAAAA')?.game;
     expect(game?.players.map((p) => [p.id, p.cash, p.position])).toEqual([
-      ['alice', 15000, 0],
-      ['bob', 15000, 0],
-      ['carol', 15000, 0],
+      ['alice', 20000, 0],
+      ['bob', 20000, 0],
+      ['carol', 20000, 0],
     ]);
     expect(game?.current).toBe('alice');
     expect(game && 'decks' in game).toBe(false); // the deck order stays secret
@@ -245,7 +245,7 @@ describe('RoomManager game', () => {
     const end = db.callsTo('endGame')[0]?.args[0] as EndGameInput;
     expect(end).toMatchObject({ roomId: 'room-1', winnerId: 'alice', reason: 'last_player_standing', turnCount: 1 });
     expect(end.results).toEqual([
-      { player_id: 'alice', final_cash: 14000, final_net_worth: 15000, placement: 1, is_winner: true, is_bankrupt: false },
+      { player_id: 'alice', final_cash: 19000, final_net_worth: 20000, placement: 1, is_winner: true, is_bankrupt: false },
       { player_id: 'bob', final_cash: 0, final_net_worth: 0, placement: 2, is_winner: false, is_bankrupt: true },
       { player_id: 'carol', final_cash: 0, final_net_worth: 0, placement: 3, is_winner: false, is_bankrupt: true },
     ]);
@@ -270,9 +270,9 @@ describe('RoomManager game', () => {
     expect(end.reason).toBe('time_limit');
     expect(end.winnerId).toBe('alice');
     expect(end.results.map((r) => [r.player_id, r.placement, r.final_cash])).toEqual([
-      ['alice', 1, 15000],
-      ['carol', 2, 15000],
-      ['bob', 3, 13500],
+      ['alice', 1, 20000],
+      ['carol', 2, 20000],
+      ['bob', 3, 18500],
     ]);
   });
 
@@ -288,17 +288,18 @@ describe('RoomManager game', () => {
     expect(game?.properties[3]?.owner).toBeNull();
   });
 
-  it('uses the room settings: starting cash, rules and turn timer', async () => {
+  it('uses the room settings: total money, rules and turn timer', async () => {
     vi.useFakeTimers();
     const ctx = setup({ rng: dice([1, 2]) });
     const created = await ctx.rooms.createRoom('alice', 's-alice', {
-      settings: { name: "  Mira's   table ", startingCash: 25_000, turnTimerSec: 30, mortgagesAllowed: false },
+      settings: { name: "  Mira's   table ", totalCash: 80_000, turnTimerSec: 30, mortgagesAllowed: false },
     });
-    expect(created.ok && created.data.settings).toMatchObject({ name: "Mira's table", startingCash: 25_000, turnTimerSec: 30, mortgagesAllowed: false, buildEvenly: true });
+    expect(created.ok && created.data.settings).toMatchObject({ name: "Mira's table", totalCash: 80_000, turnTimerSec: 30, mortgagesAllowed: false, buildEvenly: true });
     ctx.rooms.joinRoom('bob', 's-bob', { code: 'AAAAAA' });
     ctx.rooms.startGame('alice');
     const room = ctx.rooms.getRoom('AAAAAA');
-    expect(room?.game?.players.map((p) => p.cash)).toEqual([25_000, 25_000]);
+    // ₹80,000 shared between two players.
+    expect(room?.game?.players.map((p) => p.cash)).toEqual([40_000, 40_000]);
     expect(room?.game?.rules.mortgagesAllowed).toBe(false);
     expect(room?.turnDeadline).toBe(Date.now() + 30_000);
     vi.advanceTimersByTime(30_000);
@@ -307,8 +308,18 @@ describe('RoomManager game', () => {
 
   it('bad settings fall back to the defaults', async () => {
     const ctx = setup();
-    const created = await ctx.rooms.createRoom('alice', 's-alice', { settings: { startingCash: 999_999, turnTimerSec: 45 as 30 } });
-    expect(created.ok && created.data.settings).toMatchObject({ startingCash: 15_000, turnTimerSec: 60 });
+    const created = await ctx.rooms.createRoom('alice', 's-alice', { settings: { totalCash: 999_999, turnTimerSec: 45 as 30 } });
+    expect(created.ok && created.data.settings).toMatchObject({ totalCash: 60_000, turnTimerSec: 60 });
+  });
+
+  it('shares the total money between however many players are in when the game starts', async () => {
+    const ctx = setup();
+    await ctx.rooms.createRoom('alice', 's-alice', { maxPlayers: 6, settings: { totalCash: 100_000 } });
+    ctx.rooms.joinRoom('bob', 's-bob', { code: 'AAAAAA' });
+    ctx.rooms.joinRoom('carol', 's-carol', { code: 'AAAAAA' });
+    expect(ctx.rooms.startGame('alice').ok).toBe(true);
+    // ₹1,00,000 ÷ 3 = ₹33,333, rounded down to a whole ₹100; the rest stays in the bank.
+    expect(ctx.rooms.getRoom('AAAAAA')?.game?.players.map((p) => p.cash)).toEqual([33_300, 33_300, 33_300]);
   });
 
   it('with the turn timer off, a connected player is never rushed', async () => {

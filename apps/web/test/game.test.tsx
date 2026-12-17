@@ -196,7 +196,7 @@ describe('game space', () => {
     expect(within(players).getByText('To roll')).toBeInTheDocument();
     expect(within(players).getAllByText('₹15,000')).toHaveLength(2);
     expect(screen.getByText('ABCDEF')).toBeInTheDocument();
-    expect(screen.getByText(/2 players · ₹15,000 start · 60 sec turns/)).toBeInTheDocument();
+    expect(screen.getByText(/2 players · ₹30,000 each · 60 sec turns/)).toBeInTheDocument();
     expect(screen.getByText('bob drew City Fund')).toBeInTheDocument();
   });
 });
