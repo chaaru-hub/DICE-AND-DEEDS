@@ -16,6 +16,7 @@ import {
   type RoomSettings,
   type RoomView,
 } from '@dnd/shared';
+import { Link } from 'react-router';
 import { useAuth } from '../auth/AuthProvider';
 import { Avatar, Brand, Button, ColorBar, Loading, Notice, Pill, Segmented, Toggle, inputClass } from '../components/ui';
 import { clearSavedJoinCode, savedJoinCode } from '../pages/Landing';
@@ -46,10 +47,13 @@ function Account() {
   const name = auth.username ?? auth.email ?? 'Player';
   return (
     <>
-      <span className="flex items-center gap-2 text-sm">
+      <Link to="/profile" className="flex items-center gap-2 rounded-lg px-1 py-0.5 text-sm hover:bg-surface" title="Your profile: name and game history">
         <Avatar name={name} seat={4} size={30} />
         <span className="hidden font-medium sm:inline">{name}</span>
-      </span>
+      </Link>
+      <Link to="/profile" className="inline-flex h-9 items-center rounded-lg border border-line bg-surface px-3 text-sm font-semibold hover:border-ink/30">
+        Profile
+      </Link>
       <Button className="h-9" onClick={() => void auth.signOut()}>
         Sign out
       </Button>

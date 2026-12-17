@@ -15,6 +15,8 @@ export interface AuthState {
 
 interface AuthContextValue extends AuthState {
   signOut: () => Promise<void>;
+  /** Shows a new username straight away, after the profile page has saved it. */
+  setUsername: (username: string) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -110,6 +112,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         await supabase.auth.signOut();
       },
+      setUsername: (username: string) => setState((s) => (s.status === 'signed-in' ? { ...s, username } : s)),
     }),
     [state],
   );
@@ -119,7 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 /** Fixed auth state, for tests and previews. */
 export function StaticAuthProvider({ value, children }: { value: AuthState; children: ReactNode }) {
-  const ctx = useMemo<AuthContextValue>(() => ({ ...value, signOut: () => Promise.resolve() }), [value]);
+  const ctx = useMemo<AuthContextValue>(() => ({ ...value, signOut: () => Promise.resolve(), setUsername: () => undefined }), [value]);
   return <AuthContext.Provider value={ctx}>{children}</AuthContext.Provider>;
 }
 
