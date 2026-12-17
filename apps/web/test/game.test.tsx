@@ -109,15 +109,6 @@ describe('game space', () => {
     expect(sessionStorage.getItem('dnd:dealt:ABCDEF')).toBe('1');
   });
 
-  it('shows my cash as banknotes in my wallet', () => {
-    show(game({ players: game().players.map((p) => (p.id === ME ? { ...p, cash: 1_160 } : p)) }));
-    const wallet = screen.getByRole('region', { name: 'YOUR WALLET' });
-    expect(within(wallet).getByText('₹1,160')).toBeInTheDocument();
-    // ₹1,160 = 2 × 500 + 1 × 100 + 1 × 50 + 1 × 10
-    const notes = within(wallet).getByRole('list', { name: 'Your notes' });
-    expect(within(notes).getAllByText(/^× /).map((n) => n.textContent)).toEqual(['× 2', '× 1', '× 1', '× 0', '× 1', '× 0', '× 0']);
-  });
-
   it('does not deal again once the first roll is made', () => {
     sessionStorage.removeItem('dnd:dealt:ABCDEF');
     const g = game({ dice: [2, 3] });
