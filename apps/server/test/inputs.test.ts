@@ -39,7 +39,7 @@ describe('demo-player sign-in for local testing', () => {
   it('when on, only the five demo players are accepted', async () => {
     const verify = createTokenVerifier(client, silentLogger, true);
     expect(await verify('dev:mira')).toBe(DEV_PLAYERS.mira);
-    expect(await verify('dev:CHAARU_08')).toBeNull();
+    expect(await verify('dev:RIYA_08')).toBeNull();
     expect(await verify('dev:')).toBeNull();
   });
 });

@@ -30,7 +30,7 @@ vi.mock('../src/game/useGame', () => ({
 const { App } = await import('../src/App');
 
 const signedOut: AuthState = { status: 'signed-out', userId: null, username: null, email: null, token: null };
-const signedIn: AuthState = { status: 'signed-in', userId: 'u1', username: 'CHAARU_08', email: 'player@example.com', token: 't' };
+const signedIn: AuthState = { status: 'signed-in', userId: 'u1', username: 'RIYA_08', email: 'player@example.com', token: 't' };
 
 function renderAt(url: string, auth: AuthState) {
   return render(
@@ -59,7 +59,7 @@ describe('App routes', () => {
   it('shows a signed-in player the lobby', () => {
     renderAt('/', signedIn);
     expect(screen.getByRole('heading', { name: 'Play Dice and Deeds' })).toBeInTheDocument();
-    expect(screen.getByText('CHAARU_08')).toBeInTheDocument();
+    expect(screen.getByText('RIYA_08')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start a room for 4 players' })).toBeInTheDocument();
     expect(screen.getByRole('radiogroup', { name: 'Your pawn' })).toBeInTheDocument();
   });

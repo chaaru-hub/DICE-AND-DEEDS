@@ -125,7 +125,7 @@ export function LoginPage() {
                   maxLength={20}
                   pattern="[A-Za-z0-9_]+"
                   title="3 to 20 letters, numbers or _"
-                  placeholder="e.g. Chaaru"
+                  placeholder="e.g. Riya"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className={inputClass}

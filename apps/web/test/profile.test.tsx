@@ -18,7 +18,7 @@ vi.mock('../src/lib/profile', async (importOriginal) => {
 const { App } = await import('../src/App');
 const { formatLength, resultOf } = await import('../src/pages/ProfilePage');
 
-const me: AuthState = { status: 'signed-in', userId: 'u1', username: 'CHAARU_08', email: 'player@example.com', token: 'jwt' };
+const me: AuthState = { status: 'signed-in', userId: 'u1', username: 'RIYA_08', email: 'player@example.com', token: 'jwt' };
 
 const game = (over: Partial<GameRecord>): GameRecord => ({
   roomId: 'r1',
@@ -30,7 +30,7 @@ const game = (over: Partial<GameRecord>): GameRecord => ({
   playSeconds: 3600,
   placement: 1,
   won: true,
-  winner: 'CHAARU_08',
+  winner: 'RIYA_08',
   endReason: 'last_player_standing',
   ...over,
 });
@@ -58,7 +58,7 @@ beforeEach(() => {
 describe('profile page', () => {
   it('shows your name, your numbers and your games', async () => {
     open();
-    expect(screen.getByRole('heading', { name: 'CHAARU_08' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'RIYA_08' })).toBeInTheDocument();
     expect(await screen.findByText('33%')).toBeInTheDocument(); // 1 win in 3 games
     expect(screen.getByText('2 h 01 min')).toBeInTheDocument();
     const rows = within(screen.getByRole('table')).getAllByRole('row');
@@ -71,15 +71,15 @@ describe('profile page', () => {
   });
 
   it('changes the username', async () => {
-    api.saveUsername.mockResolvedValue({ ok: true, username: 'Chaaru_King' });
+    api.saveUsername.mockResolvedValue({ ok: true, username: 'Riya_King' });
     open();
     const input = screen.getByLabelText('Player name');
     const save = screen.getByRole('button', { name: 'Save name' });
     expect(save).toBeDisabled(); // nothing changed yet
     await userEvent.clear(input);
-    await userEvent.type(input, 'Chaaru_King');
+    await userEvent.type(input, 'Riya_King');
     await userEvent.click(save);
-    expect(api.saveUsername).toHaveBeenCalledWith('u1', 'Chaaru_King');
+    expect(api.saveUsername).toHaveBeenCalledWith('u1', 'Riya_King');
     expect(await screen.findByText(/Saved\. Other players see your new name/)).toBeInTheDocument();
   });
 
